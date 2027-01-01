@@ -20,15 +20,15 @@ body:
       label: Steps to reproduce
       description: A small code snippet or file that shows the issue is enough.
       placeholder: |
-        1. Run `agent-lint lint sample.toml --lines 1`
+        1. Run `lintbird lint sample.toml --lines 1`
         2. See ...
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: agent-lint version
-      placeholder: "0.1.0"
+      label: lintbird version
+      placeholder: "0.1.1"
     validations:
       required: true
   - type: dropdown

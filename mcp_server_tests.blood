@@ -1,4 +1,4 @@
-namespace agent_lint.mcp_server
+namespace lintbird.mcp_server
 
 fn test_git(dir: str, args: [str]) -> () needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
     let c = std.sys.command("git")
@@ -12,7 +12,7 @@ fn test_git(dir: str, args: [str]) -> () needs { std.sys.Process } fails { std.s
 test "mcp handshake reaches Ready and lists the three tools" {
     let server = new_session()?
     let cfg = mcp.client.Client.Config {
-        client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+        client: mcp.Implementation { name: "test-client", version: "0.1.1" },
         mode: .Legacy,
     }
     let client = mcp.client.Client.new(move cfg)?
@@ -56,7 +56,7 @@ test "mcp tools search_symbols, lint_patch and format_diff call the core" {
 
         let server = new_session()?
         let cfg = mcp.client.Client.Config {
-            client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+            client: mcp.Implementation { name: "test-client", version: "0.1.1" },
             mode: .Legacy,
         }
         let client = mcp.client.Client.new(move cfg)?
@@ -157,7 +157,7 @@ test "mcp tools search_symbols, lint_patch and format_diff call the core" {
 
 test "lint_patch reads changed lines from git when lines are omitted" {
     provide { std.sys.Host } {
-        let tb = std.r#test.TempDir.with_prefix("agent-lint-lintgit")?
+        let tb = std.r#test.TempDir.with_prefix("lintbird-lintgit")?
         defer std.r#test.TempDir.close_quiet(move tb)
         let dir = tb.path()
         let rs = tb.join("app.rs")?
@@ -171,7 +171,7 @@ test "lint_patch reads changed lines from git when lines are omitted" {
 
         let server = new_session()?
         let cfg = mcp.client.Client.Config {
-            client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+            client: mcp.Implementation { name: "test-client", version: "0.1.1" },
             mode: .Legacy,
         }
         let client = mcp.client.Client.new(move cfg)?

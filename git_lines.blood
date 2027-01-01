@@ -1,4 +1,4 @@
-namespace agent_lint.git_lines
+namespace lintbird.git_lines
 
 // Find changed line numbers of one file by running local `git status` and
 // `git diff`. This module only reads Git data through the git command.

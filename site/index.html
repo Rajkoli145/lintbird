@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>agent-lint — a tiny inspector for AI-written code</title>
-  <meta name="description" content="agent-lint gives AI coding tools three focused abilities: find one symbol, lint only changed lines, and preview comment-preserving formatting. CLI and MCP server in one native binary.">
+  <title>lintbird — a tiny inspector for AI-written code</title>
+  <meta name="description" content="lintbird gives AI coding tools three focused abilities: find one symbol, lint only changed lines, and preview comment-preserving formatting. CLI and MCP server in one native binary.">
   <meta name="theme-color" content="#071512">
-  <meta property="og:title" content="agent-lint — a tiny inspector for AI-written code">
+  <meta property="og:title" content="lintbird — a tiny inspector for AI-written code">
   <meta property="og:description" content="Find one symbol, lint only changed lines, and preview comment-safe formatting. CLI and MCP server built in Blood.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://rajkoli145.github.io/agent-lint/">
-  <meta property="og:image" content="https://rajkoli145.github.io/agent-lint/assets/mascot.png">
+  <meta property="og:url" content="https://rajkoli145.github.io/lintbird/">
+  <meta property="og:image" content="https://rajkoli145.github.io/lintbird/assets/mascot.png">
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,10 +22,10 @@
 
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="#top" aria-label="agent-lint home">
+      <a class="brand" href="#top" aria-label="lintbird home">
         <span class="brand-icon"><img src="./assets/mascot.svg" alt="" width="34" height="34"></span>
-        <span class="brand-name">agent-lint</span>
-        <span class="brand-version">v0.1.0</span>
+        <span class="brand-name">lintbird</span>
+        <span class="brand-version">v0.1.1</span>
       </a>
       <nav class="site-nav" aria-label="Main">
         <a href="#toolkit">Tools</a>
@@ -34,7 +34,7 @@
         <a href="#architecture">How it works</a>
         <a href="#community">Community</a>
       </nav>
-      <a class="header-github" href="https://github.com/Rajkoli145/agent-lint">
+      <a class="header-github" href="https://github.com/Rajkoli145/lintbird">
         GitHub
         <svg viewBox="0 0 16 16" aria-hidden="true" width="13" height="13"><path d="M4 12 12 4M6 4h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </a>
@@ -45,21 +45,21 @@
     <section class="hero" id="top">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <p class="prompt-line"><span class="prompt">$</span> agent-lint --help <span class="comment"># open source, MIT licensed</span></p>
+          <p class="prompt-line"><span class="prompt">$</span> lintbird --help <span class="comment"># open source, MIT licensed</span></p>
           <h1>Give your coding agent a sharper eye.</h1>
-          <p class="hero-lede">agent-lint is a tiny inspector for AI-written code. Find one symbol, lint only changed lines, and preview comment-safe formatting. No whole-file dumps. No noisy global scans.</p>
+          <p class="hero-lede">lintbird is a tiny inspector for AI-written code. Find one symbol, lint only changed lines, and preview comment-safe formatting. No whole-file dumps. No noisy global scans.</p>
 
           <div class="command-bar">
             <div class="command-head">
               <span>install with one command</span>
               <button class="copy-btn" type="button" data-copy>Copy</button>
             </div>
-            <pre><code><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/Rajkoli145/agent-lint/main/install.sh | sh</code></pre>
+            <pre><code><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh</code></pre>
           </div>
 
           <div class="hero-actions">
             <a class="btn btn-primary" href="#install">Installation guide</a>
-            <a class="btn btn-secondary" href="https://github.com/Rajkoli145/agent-lint">View on GitHub</a>
+            <a class="btn btn-secondary" href="https://github.com/Rajkoli145/lintbird">View on GitHub</a>
           </div>
           <p class="hero-meta">macOS 15+ arm64 <span class="sep">/</span> Linux x86_64 <span class="sep">/</span> Linux arm64 <span class="sep">/</span> one native binary</p>
         </div>
@@ -67,19 +67,19 @@
         <div class="hero-visual">
           <div class="window hero-window">
             <div class="window-bar">
-              <span class="window-title"><span class="window-mark">$</span> ~/project/agent-lint</span>
+              <span class="window-title"><span class="window-mark">$</span> ~/project/lintbird</span>
               <span class="window-pill">read-only</span>
             </div>
             <div class="window-body terminal">
-              <p><span class="prompt">$</span> <span class="cmd">agent-lint search lint_lines core.blood --max-lines 5</span></p>
+              <p><span class="prompt">$</span> <span class="cmd">lintbird search lint_lines core.blood --max-lines 5</span></p>
               <p class="out"><span class="path">core.blood:240-242</span> <span class="code-preview">pub fn lint_lines(source: str, changed: [u64]) -&gt; Vec&lt;LintIssue&gt; { ... }</span></p>
               <p class="comment"># 1 match, block capped at 5 lines</p>
 
-              <p><span class="prompt">$</span> <span class="cmd">agent-lint lint core_tests.blood --json</span></p>
+              <p><span class="prompt">$</span> <span class="cmd">lintbird lint core_tests.blood --json</span></p>
               <p class="out"><span class="err">line 2</span> trailing_whitespace</p>
               <p class="out"><span class="ok">ok</span> checked only changed lines <span class="muted">from git diff</span></p>
 
-              <p><span class="prompt">$</span> <span class="cmd">agent-lint format settings.toml</span></p>
+              <p><span class="prompt">$</span> <span class="cmd">lintbird format settings.toml</span></p>
               <p class="out"><span class="info">preview</span> 2 lines would change</p>
               <p class="out muted">pass --apply to write</p>
 
@@ -105,13 +105,13 @@
     <section class="section" id="toolkit">
       <div class="wrap">
         <div class="section-head">
-          <p class="path-label">~/agent-lint/tools</p>
+          <p class="path-label">~/lintbird/tools</p>
           <h2>Three tools. Small, exact answers.</h2>
           <p class="lede">Every call names one file and one job. Output is short enough to read in one glance and structured enough for an agent to use.</p>
         </div>
 
         <div class="toolkit">
-          <div class="tool-tabs" role="tablist" aria-label="agent-lint tools" aria-orientation="vertical">
+          <div class="tool-tabs" role="tablist" aria-label="lintbird tools" aria-orientation="vertical">
             <button class="tool-tab is-active" type="button" id="tab-search" role="tab" aria-selected="true" aria-controls="panel-search" data-tool="search">
               <span class="tool-tab-name"><span class="tool-prompt">&gt;</span> search_symbols</span>
               <span class="tool-tab-desc">Find a symbol, keep the context small.</span>
@@ -137,7 +137,7 @@
                   <span class="window-pill">read-only</span>
                 </div>
                 <div class="window-body">
-                  <pre class="cmd-block"><span class="prompt">$</span> agent-lint search lint_lines core.blood --max-lines 5 --json</pre>
+                  <pre class="cmd-block"><span class="prompt">$</span> lintbird search lint_lines core.blood --max-lines 5 --json</pre>
                   <pre class="json"><code>{
   <span class="j-key">"path"</span>: <span class="j-str">"core.blood"</span>,
   <span class="j-key">"count"</span>: <span class="j-num">1</span>,
@@ -166,7 +166,7 @@
                   <span class="window-pill">read-only</span>
                 </div>
                 <div class="window-body">
-                  <pre class="cmd-block"><span class="prompt">$</span> agent-lint lint core_tests.blood --json</pre>
+                  <pre class="cmd-block"><span class="prompt">$</span> lintbird lint core_tests.blood --json</pre>
                   <pre class="json"><code>{
   <span class="j-key">"file"</span>: <span class="j-str">"core_tests.blood"</span>,
   <span class="j-key">"count"</span>: <span class="j-num">1</span>,
@@ -181,7 +181,7 @@
                 </div>
               </div>
               <ul class="panel-notes">
-                <li>Pass <code>--lines 1,2,3</code> to check exact lines, or leave it out and agent-lint reads staged and unstaged changed lines from Git.</li>
+                <li>Pass <code>--lines 1,2,3</code> to check exact lines, or leave it out and lintbird reads staged and unstaged changed lines from Git.</li>
                 <li>An untracked file has every line checked. A file outside a Git repository returns a tool error.</li>
               </ul>
             </article>
@@ -193,12 +193,12 @@
                   <span class="window-pill">preview only</span>
                 </div>
                 <div class="window-body">
-                  <pre class="cmd-block"><span class="prompt">$</span> agent-lint format settings.toml</pre>
+                  <pre class="cmd-block"><span class="prompt">$</span> lintbird format settings.toml</pre>
                   <pre class="json"><code><span class="diff-hunk">--- settings.toml</span>
 <span class="diff-hunk">+++ settings.toml</span>
 <span class="diff-hunk">@@ -1,2 +1,2 @@</span>
-<span class="diff-del">-name    = "agent-lint"</span>
-<span class="diff-add">+name = "agent-lint"</span>
+<span class="diff-del">-name    = "lintbird"</span>
+<span class="diff-add">+name = "lintbird"</span>
 <span class="diff-del">-timeout =  30</span>
 <span class="diff-add">+timeout = 30</span>
 <span class="comment">preview only; pass --apply to write</span></code></pre>
@@ -227,7 +227,7 @@
       <div class="wrap install-grid">
         <div>
           <div class="section-head">
-            <p class="path-label">~/agent-lint/install</p>
+            <p class="path-label">~/lintbird/install</p>
             <h2>Install in one command.</h2>
             <p class="lede">The install script picks the archive for your platform, checks its SHA-256, and drops both binaries into <code>~/.local/bin</code>.</p>
           </div>
@@ -238,32 +238,32 @@
               <button class="copy-btn" type="button" data-copy>Copy</button>
             </div>
             <div class="window-body">
-              <pre class="cmd-block"><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/Rajkoli145/agent-lint/main/install.sh | sh</pre>
+              <pre class="cmd-block"><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh</pre>
               <pre class="install-log"><span class="muted">→ platform</span> macos-arm64
-<span class="muted">→ download</span> agent-lint-macos-arm64.tar.gz
+<span class="muted">→ download</span> lintbird-macos-arm64.tar.gz
 <span class="muted">→ verify</span>   SHA256SUMS.txt <span class="ok">OK</span>
-<span class="muted">→ install</span>  agent-lint, agent-lint-mcp <span class="muted">→ ~/.local/bin</span></pre>
+<span class="muted">→ install</span>  lintbird, lintbird-mcp <span class="muted">→ ~/.local/bin</span></pre>
             </div>
           </div>
 
-          <p class="install-hint">Pick another folder with <code>AGENT_LINT_INSTALL_DIR="$HOME/bin"</code> or pin a release with <code>--version 0.1.0</code>. No Blood or Node needed to run.</p>
+          <p class="install-hint">Pick another folder with <code>LINTBIRD_INSTALL_DIR="$HOME/bin"</code> or pin a release with <code>--version 0.1.1</code>. No Blood or Node needed to run.</p>
         </div>
 
         <div class="install-options">
           <div class="option-block">
             <div class="option-head"><span class="option-index">01</span><h3>Install script</h3></div>
-            <p>Recommended. Works on macOS 15+ arm64, Linux x86_64, and Linux arm64. Installs <code>agent-lint</code> and <code>agent-lint-mcp</code> together.</p>
+            <p>Recommended. Works on macOS 15+ arm64, Linux x86_64, and Linux arm64. Installs <code>lintbird</code> and <code>lintbird-mcp</code> together.</p>
           </div>
 
           <div class="option-block">
             <div class="option-head"><span class="option-index">02</span><h3>Release archive</h3></div>
             <p>Download one archive from the latest GitHub release. Both binaries are inside.</p>
             <ul class="asset-list">
-              <li><span>macOS arm64</span><code>agent-lint-macos-arm64.tar.gz</code></li>
-              <li><span>Linux x86_64</span><code>agent-lint-linux-x86_64.tar.gz</code></li>
-              <li><span>Linux arm64</span><code>agent-lint-linux-arm64.tar.gz</code></li>
+              <li><span>macOS arm64</span><code>lintbird-macos-arm64.tar.gz</code></li>
+              <li><span>Linux x86_64</span><code>lintbird-linux-x86_64.tar.gz</code></li>
+              <li><span>Linux arm64</span><code>lintbird-linux-arm64.tar.gz</code></li>
             </ul>
-            <a class="inline-link" href="https://github.com/Rajkoli145/agent-lint/releases/latest">Browse releases
+            <a class="inline-link" href="https://github.com/Rajkoli145/lintbird/releases/latest">Browse releases
               <svg viewBox="0 0 16 16" aria-hidden="true" width="13" height="13"><path d="M4 12 12 4M6 4h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
           </div>
@@ -271,14 +271,14 @@
           <div class="option-block">
             <div class="option-head"><span class="option-index">03</span><h3>npm / npx</h3></div>
             <p>The npm wrapper lives in <code>npm/</code> and fetches the matching release on first run. Publish once with <code>npm publish --access public</code> to enable it.</p>
-            <pre class="snippet">npx agent-lint --help</pre>
+            <pre class="snippet">npx lintbird --help</pre>
           </div>
 
           <div class="option-block">
             <div class="option-head"><span class="option-index">04</span><h3>Build from source</h3></div>
             <p>Needs Blood 0.0.30 and Clang 16 or newer.</p>
-            <pre class="snippet">blood build agent_lint.main -o agent-lint
-blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
+            <pre class="snippet">blood build lintbird.main -o lintbird
+blood build lintbird.mcp_server.main -o lintbird-mcp</pre>
           </div>
         </div>
       </div>
@@ -287,9 +287,9 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
     <section class="section" id="mcp">
       <div class="wrap mcp-grid">
         <div class="section-head">
-          <p class="path-label">~/agent-lint/mcp</p>
+          <p class="path-label">~/lintbird/mcp</p>
           <h2>Plug it into your agent over MCP.</h2>
-          <p class="lede">Start the server with <code>agent-lint-mcp</code> or <code>agent-lint mcp</code>. It speaks MCP over stdin and stdout and exposes the same three tools as the CLI.</p>
+          <p class="lede">Start the server with <code>lintbird-mcp</code> or <code>lintbird mcp</code>. It speaks MCP over stdin and stdout and exposes the same three tools as the CLI.</p>
           <ul class="mcp-list">
             <li><span class="list-key">local only</span><span>No port, no network server. Just standard input and output.</span></li>
             <li><span class="list-key">structured</span><span>Tool replies are JSON with exact paths, line numbers, and rule names.</span></li>
@@ -304,12 +304,12 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
           </div>
           <pre><code>{
   "mcpServers": {
-    "agent-lint": {
-      "command": "/full/path/to/agent-lint-mcp"
+    "lintbird": {
+      "command": "/full/path/to/lintbird-mcp"
     }
   }
 }</code></pre>
-          <div class="window-foot">Or use <code>"command": "/full/path/to/agent-lint"</code> with <code>"args": ["mcp"]</code>.</div>
+          <div class="window-foot">Or use <code>"command": "/full/path/to/lintbird"</code> with <code>"args": ["mcp"]</code>.</div>
         </div>
       </div>
     </section>
@@ -317,7 +317,7 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
     <section class="section section-alt" id="architecture">
       <div class="wrap">
         <div class="section-head">
-          <p class="path-label">~/agent-lint/architecture</p>
+          <p class="path-label">~/lintbird/architecture</p>
           <h2>One small core, two front doors.</h2>
           <p class="lede">The CLI and MCP server share the same functions. <code>core.blood</code> is pure: it gets text and data in, and returns small structured answers.</p>
         </div>
@@ -368,20 +368,20 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
       <div class="wrap">
         <div class="community-panel">
           <div>
-            <p class="path-label">~/agent-lint/community</p>
+            <p class="path-label">~/lintbird/community</p>
             <h2>Built in the open.</h2>
-            <p class="community-lede">agent-lint is MIT licensed. Bug reports, new lint rules, language support, docs, and website fixes are welcome. Say hi to Linty, our resident lint bird.</p>
+            <p class="community-lede">lintbird is MIT licensed. Bug reports, new lint rules, language support, docs, and website fixes are welcome. Say hi to Linty, our resident lint bird.</p>
             <div class="community-actions">
-              <a class="btn btn-primary" href="https://github.com/Rajkoli145/agent-lint/blob/main/CONTRIBUTING.md">Read the contributing guide</a>
-              <a class="btn btn-secondary" href="https://github.com/Rajkoli145/agent-lint/issues">Open an issue</a>
+              <a class="btn btn-primary" href="https://github.com/Rajkoli145/lintbird/blob/main/CONTRIBUTING.md">Read the contributing guide</a>
+              <a class="btn btn-secondary" href="https://github.com/Rajkoli145/lintbird/issues">Open an issue</a>
             </div>
           </div>
           <div class="community-links">
-            <a href="https://github.com/Rajkoli145/agent-lint/blob/main/LICENSE"><span>LICENSE</span><span>MIT, 2027 <span aria-hidden="true">→</span></span></a>
-            <a href="https://github.com/Rajkoli145/agent-lint/blob/main/CONTRIBUTING.md"><span>CONTRIBUTING.md</span><span>setup, tests, PR steps <span aria-hidden="true">→</span></span></a>
-            <a href="https://github.com/Rajkoli145/agent-lint/blob/main/CODE_OF_CONDUCT.md"><span>CODE_OF_CONDUCT.md</span><span>Contributor Covenant 2.1 <span aria-hidden="true">→</span></span></a>
-            <a href="https://github.com/Rajkoli145/agent-lint/issues"><span>issues</span><span>bugs and feature ideas <span aria-hidden="true">→</span></span></a>
-            <a href="https://github.com/Rajkoli145/agent-lint"><span>source</span><span>github.com/Rajkoli145/agent-lint <span aria-hidden="true">→</span></span></a>
+            <a href="https://github.com/Rajkoli145/lintbird/blob/main/LICENSE"><span>LICENSE</span><span>MIT, 2027 <span aria-hidden="true">→</span></span></a>
+            <a href="https://github.com/Rajkoli145/lintbird/blob/main/CONTRIBUTING.md"><span>CONTRIBUTING.md</span><span>setup, tests, PR steps <span aria-hidden="true">→</span></span></a>
+            <a href="https://github.com/Rajkoli145/lintbird/blob/main/CODE_OF_CONDUCT.md"><span>CODE_OF_CONDUCT.md</span><span>Contributor Covenant 2.1 <span aria-hidden="true">→</span></span></a>
+            <a href="https://github.com/Rajkoli145/lintbird/issues"><span>issues</span><span>bugs and feature ideas <span aria-hidden="true">→</span></span></a>
+            <a href="https://github.com/Rajkoli145/lintbird"><span>source</span><span>github.com/Rajkoli145/lintbird <span aria-hidden="true">→</span></span></a>
           </div>
         </div>
       </div>
@@ -392,14 +392,14 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
     <div class="wrap footer-inner">
       <div class="footer-brand">
         <span class="brand-icon"><img src="./assets/mascot.svg" alt="" width="28" height="28"></span>
-        <span>agent-lint <span class="footer-version">v0.1.0</span></span>
+        <span>lintbird <span class="footer-version">v0.1.1</span></span>
       </div>
       <p>MIT licensed. Built with <a href="https://blood-lang.org">Blood</a> and one lint bird named Linty.</p>
       <nav class="footer-nav" aria-label="Footer">
         <a href="#install">Install</a>
         <a href="#mcp">MCP</a>
-        <a href="https://github.com/Rajkoli145/agent-lint/releases">Releases</a>
-        <a href="https://github.com/Rajkoli145/agent-lint/blob/main/LICENSE">License</a>
+        <a href="https://github.com/Rajkoli145/lintbird/releases">Releases</a>
+        <a href="https://github.com/Rajkoli145/lintbird/blob/main/LICENSE">License</a>
       </nav>
     </div>
   </footer>

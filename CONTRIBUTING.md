@@ -1,6 +1,6 @@
-# Contributing to agent-lint
+# Contributing to lintbird
 
-Thanks for wanting to help. agent-lint is small on purpose, so every bug report, lint rule, language case, doc fix, and website idea counts.
+Thanks for wanting to help. lintbird is small on purpose, so every bug report, lint rule, language case, doc fix, and website idea counts.
 
 ## Ways to help
 
@@ -8,15 +8,15 @@ Thanks for wanting to help. agent-lint is small on purpose, so every bug report,
 - Suggest a new lint rule or a new language for `search_symbols`.
 - Improve the CLI, MCP server, release workflow, install script, or npm wrapper.
 - Fix docs, the README, or the showcase site in `site/`.
-- Share how you use agent-lint in your coding agent.
+- Share how you use lintbird in your coding agent.
 
 ## Report an issue
 
-Open an issue at <https://github.com/Rajkoli145/agent-lint/issues>. The templates ask for the details we need:
+Open an issue at <https://github.com/Rajkoli145/lintbird/issues>. The templates ask for the details we need:
 
 - What you ran (CLI command or MCP tool call).
 - What you expected and what you saw.
-- Your OS, CPU type, and how you installed agent-lint.
+- Your OS, CPU type, and how you installed lintbird.
 
 Small reproduction files are the most useful thing you can add.
 
@@ -45,13 +45,13 @@ blood test
 
 ```sh
 # CLI
-blood build agent_lint.main -o .blood/agent-lint
+blood build lintbird.main -o .blood/lintbird
 
 # MCP server
-blood build agent_lint.mcp_server.main -o .blood/agent-lint-mcp
+blood build lintbird.mcp_server.main -o .blood/lintbird-mcp
 ```
 
-The MCP build entry must be `agent_lint.mcp_server.main`, not `agent_lint.mcp_server`.
+The MCP build entry must be `lintbird.mcp_server.main`, not `lintbird.mcp_server`.
 
 ## Test
 
@@ -76,7 +76,7 @@ blood check
 blood lint
 ```
 
-`e2e_tests.blood` builds `.blood/agent-lint-mcp` if it is missing, starts the real binary, sends an MCP `initialize` handshake and three `tools/call` requests, and checks the JSON replies.
+`e2e_tests.blood` builds `.blood/lintbird-mcp` if it is missing, starts the real binary, sends an MCP `initialize` handshake and three `tools/call` requests, and checks the JSON replies.
 
 Please add or update a test for every behavior change. For a UI-only site change, preview the page locally and check it at desktop and phone widths.
 
@@ -90,7 +90,7 @@ Please add or update a test for every behavior change. For a UI-only site change
 | `mcp_server.blood` | MCP stdio server and the three tool handlers. |
 | `*_tests.blood` | Unit, Git, MCP, and end-to-end tests. |
 | `install.sh` | Downloads and verifies a release into `~/.local/bin`. |
-| `npm/` | npm launcher for `npx agent-lint` and `npx agent-lint-mcp`. |
+| `npm/` | npm launcher for `npx lintbird` and `npx lintbird-mcp`. |
 | `site/` | Static showcase website deployed to GitHub Pages. |
 | `.github/workflows/` | Release and website deployment workflows. |
 

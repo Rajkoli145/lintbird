@@ -1,15 +1,15 @@
 {
-  "name": "agent-lint",
-  "version": "0.1.0",
+  "name": "lintbird",
+  "version": "0.1.1",
   "description": "Small helper for AI coding tools: search symbols, lint changed lines, and preview TOML formatting.",
   "license": "MIT",
-  "homepage": "https://rajkoli145.github.io/agent-lint/",
+  "homepage": "https://rajkoli145.github.io/lintbird/",
   "bugs": {
-    "url": "https://github.com/Rajkoli145/agent-lint/issues"
+    "url": "https://github.com/Rajkoli145/lintbird/issues"
   },
   "bin": {
-    "agent-lint": "npm/agent-lint.js",
-    "agent-lint-mcp": "npm/agent-lint-mcp.js"
+    "lintbird": "npm/lintbird.js",
+    "lintbird-mcp": "npm/lintbird-mcp.js"
   },
   "files": [
     "npm/"
@@ -19,6 +19,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Rajkoli145/agent-lint.git"
+    "url": "https://github.com/Rajkoli145/lintbird.git"
   }
 }

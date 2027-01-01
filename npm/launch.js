@@ -1,6 +1,6 @@
 'use strict';
 
-// Shared launcher for the npm `agent-lint` and `agent-lint-mcp` commands.
+// Shared launcher for the npm `lintbird` and `lintbird-mcp` commands.
 // It downloads the release archive for this platform once, caches the
 // binaries, and then runs them with the same arguments.
 
@@ -12,23 +12,23 @@ const { spawnSync } = require('node:child_process');
 const pkg = require('../package.json');
 
 function repoName() {
-  if (process.env.AGENT_LINT_REPO) return process.env.AGENT_LINT_REPO;
+  if (process.env.LINTBIRD_REPO) return process.env.LINTBIRD_REPO;
   const url = (pkg.repository && pkg.repository.url) || '';
   const m = url.match(/github\.com[/:]([^/]+)\/([^/.]+)/);
   if (m) return `${m[1]}/${m[2]}`;
-  return 'Rajkoli145/agent-lint';
+  return 'Rajkoli145/lintbird';
 }
 
 function platformInfo() {
   const key = `${process.platform}-${process.arch}`;
   if (key === 'darwin-arm64') {
-    return { key, asset: 'agent-lint-macos-arm64.tar.gz' };
+    return { key, asset: 'lintbird-macos-arm64.tar.gz' };
   }
   if (key === 'linux-x64') {
-    return { key, asset: 'agent-lint-linux-x86_64.tar.gz' };
+    return { key, asset: 'lintbird-linux-x86_64.tar.gz' };
   }
   if (key === 'linux-arm64') {
-    return { key, asset: 'agent-lint-linux-arm64.tar.gz' };
+    return { key, asset: 'lintbird-linux-arm64.tar.gz' };
   }
   throw new Error(
     `unsupported platform ${key}. Supported: macOS arm64, Linux x86_64, Linux arm64.`,
@@ -46,17 +46,17 @@ async function downloadFile(url, dest) {
 
 async function ensureBinaries() {
   const { key, asset } = platformInfo();
-  const cacheRoot = process.env.AGENT_LINT_CACHE_DIR || path.join(os.homedir(), '.cache', 'agent-lint');
+  const cacheRoot = process.env.LINTBIRD_CACHE_DIR || path.join(os.homedir(), '.cache', 'lintbird');
   const dir = path.join(cacheRoot, `v${pkg.version}`, key);
-  const cliPath = path.join(dir, 'agent-lint');
-  const mcpPath = path.join(dir, 'agent-lint-mcp');
+  const cliPath = path.join(dir, 'lintbird');
+  const mcpPath = path.join(dir, 'lintbird-mcp');
   if (fs.existsSync(cliPath) && fs.existsSync(mcpPath)) {
     return { cliPath, mcpPath };
   }
   const repo = repoName();
   if (repo.startsWith('OWNER/')) {
     throw new Error(
-      'set AGENT_LINT_REPO to your GitHub repository (owner/name), or edit package.json repository.url',
+      'set LINTBIRD_REPO to your GitHub repository (owner/name), or edit package.json repository.url',
     );
   }
   fs.mkdirSync(dir, { recursive: true });
@@ -69,16 +69,16 @@ async function ensureBinaries() {
     const res = spawnSync('tar', ['-xzf', tmpArchive, '-C', tmpExtract], { stdio: 'inherit' });
     if (res.error) throw res.error;
     if (res.status !== 0) throw new Error('tar could not extract the release archive');
-    if (!fs.existsSync(path.join(tmpExtract, 'agent-lint'))) {
-      throw new Error('release archive has no agent-lint binary');
+    if (!fs.existsSync(path.join(tmpExtract, 'lintbird'))) {
+      throw new Error('release archive has no lintbird binary');
     }
-    if (!fs.existsSync(path.join(tmpExtract, 'agent-lint-mcp'))) {
-      throw new Error('release archive has no agent-lint-mcp binary');
+    if (!fs.existsSync(path.join(tmpExtract, 'lintbird-mcp'))) {
+      throw new Error('release archive has no lintbird-mcp binary');
     }
-    fs.chmodSync(path.join(tmpExtract, 'agent-lint'), 0o755);
-    fs.chmodSync(path.join(tmpExtract, 'agent-lint-mcp'), 0o755);
-    fs.renameSync(path.join(tmpExtract, 'agent-lint'), cliPath);
-    fs.renameSync(path.join(tmpExtract, 'agent-lint-mcp'), mcpPath);
+    fs.chmodSync(path.join(tmpExtract, 'lintbird'), 0o755);
+    fs.chmodSync(path.join(tmpExtract, 'lintbird-mcp'), 0o755);
+    fs.renameSync(path.join(tmpExtract, 'lintbird'), cliPath);
+    fs.renameSync(path.join(tmpExtract, 'lintbird-mcp'), mcpPath);
   } finally {
     fs.rmSync(tmpArchive, { force: true });
     fs.rmSync(tmpExtract, { recursive: true, force: true });
@@ -93,7 +93,7 @@ async function main() {
   const bin = isMcp ? mcpPath : cliPath;
   const res = spawnSync(bin, process.argv.slice(2), { stdio: 'inherit' });
   if (res.error) {
-    console.error(`agent-lint: ${res.error.message}`);
+    console.error(`lintbird: ${res.error.message}`);
     process.exit(1);
   }
   if (res.signal) {
@@ -103,6 +103,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`agent-lint: ${err.message}`);
+  console.error(`lintbird: ${err.message}`);
   process.exit(1);
 });

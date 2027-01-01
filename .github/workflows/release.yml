@@ -19,15 +19,15 @@ jobs:
           - os: macos-15
             platform: macos-arm64
             target: macos-arm64
-            asset: agent-lint-macos-arm64.tar.gz
+            asset: lintbird-macos-arm64.tar.gz
           - os: ubuntu-24.04
             platform: linux-x86_64
             target: linux-x64
-            asset: agent-lint-linux-x86_64.tar.gz
+            asset: lintbird-linux-x86_64.tar.gz
           - os: ubuntu-24.04-arm
             platform: linux-arm64
             target: linux-arm64
-            asset: agent-lint-linux-arm64.tar.gz
+            asset: lintbird-linux-arm64.tar.gz
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -46,13 +46,13 @@ jobs:
       - name: Build CLI and MCP binary
         run: |
           mkdir -p dist
-          blood build agent_lint.main --target ${{ matrix.target }} -o dist/agent-lint
-          blood build agent_lint.mcp_server.main --target ${{ matrix.target }} -o dist/agent-lint-mcp
+          blood build lintbird.main --target ${{ matrix.target }} -o dist/lintbird
+          blood build lintbird.mcp_server.main --target ${{ matrix.target }} -o dist/lintbird-mcp
           ls -lh dist
 
       - name: Package
         run: |
-          tar -czf "${{ matrix.asset }}" -C dist agent-lint agent-lint-mcp
+          tar -czf "${{ matrix.asset }}" -C dist lintbird lintbird-mcp
           rm -rf dist
 
       - name: Upload package
@@ -76,7 +76,7 @@ jobs:
       - name: Make checksums
         run: |
           cd dist
-          sha256sum agent-lint-*.tar.gz > SHA256SUMS.txt
+          sha256sum lintbird-*.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create release

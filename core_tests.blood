@@ -1,4 +1,4 @@
-namespace agent_lint.core
+namespace lintbird.core
 
 test "search_symbols finds a rust function block" {
     let src = r#"fn main() {

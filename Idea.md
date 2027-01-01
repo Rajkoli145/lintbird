@@ -1,4 +1,4 @@
-Project Idea: agent-lint
+Project Idea: lintbird
 
 One-Line Summary
 
@@ -14,7 +14,7 @@ When AI coding tools edit a project, three annoying things happen:
 
 The Solution
 
-`agent-lint` sits next to the AI coding tool and gives it three focused actions:
+`lintbird` sits next to the AI coding tool and gives it three focused actions:
 
 1. **Find code (`search_symbols`):** The AI asks for a function or symbol by name and sets a size limit. The tool returns only the file path, line numbers, and that short block of code.
 2. **Spot mistakes (`lint_patch`):** After the AI edits code, the tool checks only the changed lines and returns a short list of exact line numbers and rule names to fix.
@@ -42,4 +42,4 @@ Keep version 1 small so it is easy to finish and test:
 
 Caveats to Keep in Mind
 
-Blood is still pre-alpha, meaning language details can change before version 1.0 and Windows support is experimental. Treat `agent-lint` as a fast local developer experiment first, and stick to local `stdio` unless you specifically configure TLS libraries for network mode.
+Blood is still pre-alpha, meaning language details can change before version 1.0 and Windows support is experimental. Treat `lintbird` as a fast local developer experiment first, and stick to local `stdio` unless you specifically configure TLS libraries for network mode.

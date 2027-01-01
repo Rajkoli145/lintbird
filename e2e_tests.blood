@@ -1,4 +1,4 @@
-namespace agent_lint.e2e
+namespace lintbird.e2e
 
 struct E2eError {
     message: str,
@@ -80,7 +80,7 @@ fn ensure_binary(bin: str) -> Result<(), E2eError> needs { std.sys.Fs, std.sys.P
     if exists { return .Ok(()) }
     let b = std.sys.command("blood")
     std.sys.arg(mut b, "build")
-    std.sys.arg(mut b, "agent_lint.mcp_server.main")
+    std.sys.arg(mut b, "lintbird.mcp_server.main")
     std.sys.arg(mut b, "-o")
     std.sys.arg(mut b, bin)
     std.sys.Process.run(b) catch {
@@ -92,10 +92,10 @@ fn ensure_binary(bin: str) -> Result<(), E2eError> needs { std.sys.Fs, std.sys.P
 
 test "built mcp binary answers initialize and tools/call over stdio" {
     provide { std.sys.Host } {
-        let bin = ".blood/agent-lint-mcp"
+        let bin = ".blood/lintbird-mcp"
         ensure_binary(bin)?
 
-        let tb = std.r#test.TempDir.with_prefix("agent-lint-e2e")?
+        let tb = std.r#test.TempDir.with_prefix("lintbird-e2e")?
         defer std.r#test.TempDir.close_quiet(move tb)
         let lib = tb.join("lib.rs")?
         let bad = tb.join("bad.rs")?

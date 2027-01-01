@@ -1,4 +1,4 @@
-namespace agent_lint
+namespace lintbird
 
 test "parse_opts reads search flags and positionals" {
     let args = ["search", "my_fn", "src/lib.rs", "--max-lines", "10", "--json"]

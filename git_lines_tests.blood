@@ -1,4 +1,4 @@
-namespace agent_lint.git_lines
+namespace lintbird.git_lines
 
 fn git_cmd(dir: str, args: [str]) -> () needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
     let c = std.sys.command("git")
@@ -21,12 +21,12 @@ test "collect_hunks reads added ranges and skips deletion hunks" {
 
 test "changed_lines finds unstaged, staged and untracked git changes" {
     provide { std.sys.Host } {
-        let tb = std.r#test.TempDir.with_prefix("agent-lint-gitlines")?
+        let tb = std.r#test.TempDir.with_prefix("lintbird-gitlines")?
         defer std.r#test.TempDir.close_quiet(move tb)
         let dir = tb.path()
         let file = tb.join("a.txt")?
         let untracked = tb.join("new.txt")?
-        let tb2 = std.r#test.TempDir.with_prefix("agent-lint-norepo")?
+        let tb2 = std.r#test.TempDir.with_prefix("lintbird-norepo")?
         defer std.r#test.TempDir.close_quiet(move tb2)
         let plain = tb2.join("plain.txt")?
         std.sys.write_text(file, "line one\nline two\nline three\n")?

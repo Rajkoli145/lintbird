@@ -1,32 +1,32 @@
 #!/bin/sh
-# Install agent-lint and agent-lint-mcp from GitHub releases.
+# Install lintbird and lintbird-mcp from GitHub releases.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/Rajkoli145/agent-lint/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh
 #   sh install.sh [--version X.Y.Z] [--repo OWNER/NAME] [--dir DIR]
 #
 # Environment:
-#   AGENT_LINT_REPO        GitHub repository (OWNER/NAME). Default: Rajkoli145/agent-lint
-#   AGENT_LINT_VERSION     Release version without the leading "v". Default: latest
-#   AGENT_LINT_INSTALL_DIR Install folder. Default: $HOME/.local/bin
-#   AGENT_LINT_BASE_URL    Override the release download base URL (for testing)
+#   LINTBIRD_REPO        GitHub repository (OWNER/NAME). Default: Rajkoli145/lintbird
+#   LINTBIRD_VERSION     Release version without the leading "v". Default: latest
+#   LINTBIRD_INSTALL_DIR Install folder. Default: $HOME/.local/bin
+#   LINTBIRD_BASE_URL    Override the release download base URL (for testing)
 
 set -eu
 
-REPO="${AGENT_LINT_REPO:-Rajkoli145/agent-lint}"
-VERSION="${AGENT_LINT_VERSION:-}"
-INSTALL_DIR="${AGENT_LINT_INSTALL_DIR:-$HOME/.local/bin}"
-BASE_URL="${AGENT_LINT_BASE_URL:-}"
+REPO="${LINTBIRD_REPO:-Rajkoli145/lintbird}"
+VERSION="${LINTBIRD_VERSION:-}"
+INSTALL_DIR="${LINTBIRD_INSTALL_DIR:-$HOME/.local/bin}"
+BASE_URL="${LINTBIRD_BASE_URL:-}"
 
 usage() {
     cat <<'EOF'
-Install agent-lint and agent-lint-mcp from GitHub releases.
+Install lintbird and lintbird-mcp from GitHub releases.
 
 Usage: install.sh [--version X.Y.Z] [--repo OWNER/NAME] [--dir DIR] [--help]
 
 Options:
   --version X.Y.Z   Install this version (default: latest release)
-  --repo OWNER/NAME GitHub repository (default: $AGENT_LINT_REPO or Rajkoli145/agent-lint)
+  --repo OWNER/NAME GitHub repository (default: $LINTBIRD_REPO or Rajkoli145/lintbird)
   --dir DIR         Install folder (default: ~/.local/bin)
   --help            Show this help
 EOF
@@ -64,8 +64,8 @@ done
 if [ -z "$BASE_URL" ]; then
     case "$REPO" in
         ""|OWNER/*)
-            echo "install.sh: set AGENT_LINT_REPO (or pass --repo OWNER/NAME) to your GitHub repository." >&2
-            echo "Example: AGENT_LINT_REPO=my-name/agent-lint sh install.sh" >&2
+            echo "install.sh: set LINTBIRD_REPO (or pass --repo OWNER/NAME) to your GitHub repository." >&2
+            echo "Example: LINTBIRD_REPO=my-name/lintbird sh install.sh" >&2
             exit 1
             ;;
     esac
@@ -75,13 +75,13 @@ os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
     Darwin:arm64)
-        asset="agent-lint-macos-arm64.tar.gz"
+        asset="lintbird-macos-arm64.tar.gz"
         ;;
     Linux:x86_64|Linux:amd64)
-        asset="agent-lint-linux-x86_64.tar.gz"
+        asset="lintbird-linux-x86_64.tar.gz"
         ;;
     Linux:aarch64|Linux:arm64)
-        asset="agent-lint-linux-arm64.tar.gz"
+        asset="lintbird-linux-arm64.tar.gz"
         ;;
     *)
         echo "install.sh: unsupported platform: $os $arch" >&2
@@ -99,7 +99,7 @@ else
     base="https://github.com/$REPO/releases/latest/download"
 fi
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/agent-lint.XXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/lintbird.XXXXXX")
 cleanup() {
     rc=$?
     rm -rf "$tmp" || :
@@ -130,14 +130,14 @@ curl -fsSL "$base/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt"
 )
 
 tar -xzf "$tmp/$asset" -C "$tmp"
-[ -f "$tmp/agent-lint" ] || { echo "install.sh: archive has no agent-lint" >&2; exit 1; }
-[ -f "$tmp/agent-lint-mcp" ] || { echo "install.sh: archive has no agent-lint-mcp" >&2; exit 1; }
+[ -f "$tmp/lintbird" ] || { echo "install.sh: archive has no lintbird" >&2; exit 1; }
+[ -f "$tmp/lintbird-mcp" ] || { echo "install.sh: archive has no lintbird-mcp" >&2; exit 1; }
 
 mkdir -p "$INSTALL_DIR"
-install -m 0755 "$tmp/agent-lint" "$INSTALL_DIR/agent-lint"
-install -m 0755 "$tmp/agent-lint-mcp" "$INSTALL_DIR/agent-lint-mcp"
+install -m 0755 "$tmp/lintbird" "$INSTALL_DIR/lintbird"
+install -m 0755 "$tmp/lintbird-mcp" "$INSTALL_DIR/lintbird-mcp"
 
-echo "Installed agent-lint and agent-lint-mcp to $INSTALL_DIR"
+echo "Installed lintbird and lintbird-mcp to $INSTALL_DIR"
 case ":$PATH:" in
     *":$INSTALL_DIR:"*)
         ;;
@@ -146,5 +146,5 @@ case ":$PATH:" in
         echo "  export PATH=\"$INSTALL_DIR:\$PATH\""
         ;;
 esac
-echo "Try: $INSTALL_DIR/agent-lint --help"
-echo "MCP server: $INSTALL_DIR/agent-lint-mcp (or $INSTALL_DIR/agent-lint mcp)"
+echo "Try: $INSTALL_DIR/lintbird --help"
+echo "MCP server: $INSTALL_DIR/lintbird-mcp (or $INSTALL_DIR/lintbird mcp)"

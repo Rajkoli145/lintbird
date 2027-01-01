@@ -1,4 +1,4 @@
-namespace agent_lint
+namespace lintbird
 
 struct Opts {
     json: bool,
@@ -25,8 +25,8 @@ struct LintResult {
 }
 
 fn usage() -> str {
-    "agent-lint: a small helper for AI coding tools\n\nUsage:\n  agent-lint search <query> <file> [--max-lines N] [--max-results N] [--json]\n  agent-lint lint <file> --lines 1,2,3 [--json]\n    agent-lint format <file> [--apply] [--json]
-  agent-lint mcp              run the MCP stdio server
+    "lintbird: a small helper for AI coding tools\n\nUsage:\n  lintbird search <query> <file> [--max-lines N] [--max-results N] [--json]\n  lintbird lint <file> --lines 1,2,3 [--json]\n    lintbird format <file> [--apply] [--json]
+  lintbird mcp              run the MCP stdio server
 \n\nFlags:\n  --json         print JSON output\n  --apply        write the formatted file (format only)\n  --max-lines N  limit each code block (default 60)\n  --max-results N limit matches (default 20)\n  --lines a,b,c  changed line numbers for lint (1-based)\n"
 }
 

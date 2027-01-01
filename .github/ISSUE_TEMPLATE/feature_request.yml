@@ -8,7 +8,7 @@ body:
     id: problem
     attributes:
       label: What problem would this solve?
-      description: Describe the task you are trying to do and where agent-lint gets in the way.
+      description: Describe the task you are trying to do and where lintbird gets in the way.
     validations:
       required: true
   - type: textarea

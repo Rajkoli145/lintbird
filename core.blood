@@ -1,6 +1,6 @@
-namespace agent_lint.core
+namespace lintbird.core
 
-// Core logic for agent-lint. These functions are pure: they take text and
+// Core logic for lintbird. These functions are pure: they take text and
 // return results. They do not read or write files.
 
 @derive(std.Json)

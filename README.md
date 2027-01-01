@@ -1,15 +1,15 @@
 <div align="center">
   <img src="site/assets/mascot.png" alt="Linty, a round teal bird with a cream face and orange scarf holding a magnifying glass" width="190">
-  <h1>agent-lint</h1>
+  <h1>lintbird</h1>
   <p><strong>A tiny helper for AI coding tools.</strong><br>Find one symbol, lint only changed lines, and preview comment-safe formatting.</p>
   <p>
-    <a href="https://github.com/Rajkoli145/agent-lint/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Rajkoli145/agent-lint?color=0e5e57&label=release"></a>
+    <a href="https://github.com/Rajkoli145/lintbird/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Rajkoli145/lintbird?color=0e5e57&label=release"></a>
     <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e35d2b"></a>
-    <a href="https://rajkoli145.github.io/agent-lint/"><img alt="Website" src="https://img.shields.io/badge/website-live-0e5e57"></a>
+    <a href="https://rajkoli145.github.io/lintbird/"><img alt="Website" src="https://img.shields.io/badge/website-live-0e5e57"></a>
   </p>
   <p>
-    <a href="https://rajkoli145.github.io/agent-lint/">Website</a> ·
-    <a href="https://github.com/Rajkoli145/agent-lint/releases">Releases</a> ·
+    <a href="https://rajkoli145.github.io/lintbird/">Website</a> ·
+    <a href="https://github.com/Rajkoli145/lintbird/releases">Releases</a> ·
     <a href="CONTRIBUTING.md">Contributing</a> ·
     <a href="CODE_OF_CONDUCT.md">Code of Conduct</a>
   </p>
@@ -17,7 +17,7 @@
 
 ---
 
-`agent-lint` sits next to an AI coding tool and does three small jobs well. It runs as a command-line tool and as an MCP stdio server. Both use the same core functions.
+`lintbird` sits next to an AI coding tool and does three small jobs well. It runs as a command-line tool and as an MCP stdio server. Both use the same core functions.
 
 - **Find one symbol** without loading a whole file into the agent context.
 - **Lint only changed lines** so old warnings from untouched code stay quiet.
@@ -30,51 +30,51 @@ Built in [Blood](https://blood-lang.org). It compiles to small native binaries f
 ### One-line script (recommended)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rajkoli145/agent-lint/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh
 ```
 
-The script picks the right build for your platform, checks its SHA-256 against `SHA256SUMS.txt`, and installs `agent-lint` and `agent-lint-mcp` into `~/.local/bin`.
+The script picks the right build for your platform, checks its SHA-256 against `SHA256SUMS.txt`, and installs `lintbird` and `lintbird-mcp` into `~/.local/bin`.
 
 Options:
 
 ```sh
 # Use another folder
-AGENT_LINT_INSTALL_DIR="$HOME/bin" sh install.sh
+LINTBIRD_INSTALL_DIR="$HOME/bin" sh install.sh
 
 # Pin a version or pass flags
-sh install.sh --version 0.1.0 --dir "$HOME/.local/bin"
+sh install.sh --version 0.1.1 --dir "$HOME/.local/bin"
 ```
 
 ### GitHub release archive
 
-Download the archive for your platform from the [latest release](https://github.com/Rajkoli145/agent-lint/releases/latest):
+Download the archive for your platform from the [latest release](https://github.com/Rajkoli145/lintbird/releases/latest):
 
 | Platform | Archive |
 |---|---|
-| macOS arm64 (15+) | `agent-lint-macos-arm64.tar.gz` |
-| Linux x86_64 | `agent-lint-linux-x86_64.tar.gz` |
-| Linux arm64 | `agent-lint-linux-arm64.tar.gz` |
+| macOS arm64 (15+) | `lintbird-macos-arm64.tar.gz` |
+| Linux x86_64 | `lintbird-linux-x86_64.tar.gz` |
+| Linux arm64 | `lintbird-linux-arm64.tar.gz` |
 
 Extract it, move both files to a folder on your `PATH`, and make them executable:
 
 ```sh
-tar -xzf agent-lint-macos-arm64.tar.gz
+tar -xzf lintbird-macos-arm64.tar.gz
 mkdir -p ~/.local/bin
-install -m 0755 agent-lint agent-lint-mcp ~/.local/bin/
+install -m 0755 lintbird lintbird-mcp ~/.local/bin/
 ```
 
 ### npm and npx
 
-The npm wrapper in `package.json` and `npm/` downloads the matching release archive on first run and caches the binaries in `~/.cache/agent-lint`. The package is not published to npm yet. After the maintainer runs `npm publish --access public`:
+The npm wrapper in `package.json` and `npm/` downloads the matching release archive on first run and caches the binaries in `~/.cache/lintbird`. The package is not published to npm yet. After the maintainer runs `npm publish --access public`:
 
 ```sh
 # Run without installing
-npx agent-lint search lint_lines core.blood --max-lines 5
+npx lintbird search lint_lines core.blood --max-lines 5
 
 # Or install both commands globally
-npm install -g agent-lint
-agent-lint --help
-agent-lint-mcp
+npm install -g lintbird
+lintbird --help
+lintbird-mcp
 ```
 
 ### Build from source
@@ -82,10 +82,10 @@ agent-lint-mcp
 You need Blood 0.0.30 on your `PATH` and Clang 16 or newer.
 
 ```sh
-git clone https://github.com/Rajkoli145/agent-lint.git
-cd agent-lint
-blood build agent_lint.main -o agent-lint
-blood build agent_lint.mcp_server.main -o agent-lint-mcp
+git clone https://github.com/Rajkoli145/lintbird.git
+cd lintbird
+blood build lintbird.main -o lintbird
+blood build lintbird.mcp_server.main -o lintbird-mcp
 ```
 
 ## What it does
@@ -95,7 +95,7 @@ blood build agent_lint.mcp_server.main -o agent-lint-mcp
 Find a function or symbol by name and return only a short block with its path and line range.
 
 ```sh
-agent-lint search lint_lines core.blood --max-lines 5 --json
+lintbird search lint_lines core.blood --max-lines 5 --json
 ```
 
 ```json
@@ -120,14 +120,14 @@ agent-lint search lint_lines core.blood --max-lines 5 --json
 
 ### `lint_patch`
 
-Check only the lines you changed. Pass line numbers directly with `--lines`, or leave them out and agent-lint reads staged and unstaged changed lines from Git.
+Check only the lines you changed. Pass line numbers directly with `--lines`, or leave them out and lintbird reads staged and unstaged changed lines from Git.
 
 ```sh
 # Explicit lines (1-based)
-agent-lint lint core_tests.blood --lines 2,3 --json
+lintbird lint core_tests.blood --lines 2,3 --json
 
 # Changed lines from git status / git diff
-agent-lint lint core_tests.blood --json
+lintbird lint core_tests.blood --json
 ```
 
 When `lines` is omitted:
@@ -151,10 +151,10 @@ Preview comment-preserving TOML formatting. It returns `changed`, `before`, `aft
 
 ```sh
 # Preview only
-agent-lint format settings.toml
+lintbird format settings.toml
 
 # Write the formatted file
-agent-lint format settings.toml --apply
+lintbird format settings.toml --apply
 ```
 
 YAML formatting is not supported yet.
@@ -162,23 +162,23 @@ YAML formatting is not supported yet.
 ## CLI reference
 
 ```text
-agent-lint search <query> <path> [--max-lines N] [--max-results N] [--json]
-agent-lint lint <path> [--lines 1,2,3] [--json]
-agent-lint format <path> [--apply] [--json]
-agent-lint mcp
+lintbird search <query> <path> [--max-lines N] [--max-results N] [--json]
+lintbird lint <path> [--lines 1,2,3] [--json]
+lintbird format <path> [--apply] [--json]
+lintbird mcp
 ```
 
 All commands accept `--json`. Exit codes: `0` success, `1` lint findings or a failed check, `2` usage error.
 
 ## MCP server
 
-Start the server with `agent-lint-mcp` or `agent-lint mcp`. It speaks MCP over stdin/stdout. Add it to your MCP client config:
+Start the server with `lintbird-mcp` or `lintbird mcp`. It speaks MCP over stdin/stdout. Add it to your MCP client config:
 
 ```json
 {
   "mcpServers": {
-    "agent-lint": {
-      "command": "/full/path/to/agent-lint-mcp"
+    "lintbird": {
+      "command": "/full/path/to/lintbird-mcp"
     }
   }
 }
@@ -189,8 +189,8 @@ Or use the single CLI binary:
 ```json
 {
   "mcpServers": {
-    "agent-lint": {
-      "command": "/full/path/to/agent-lint",
+    "lintbird": {
+      "command": "/full/path/to/lintbird",
       "args": ["mcp"]
     }
   }
@@ -202,9 +202,9 @@ Once the npm package is published, use:
 ```json
 {
   "mcpServers": {
-    "agent-lint": {
+    "lintbird": {
       "command": "npx",
-      "args": ["-y", "agent-lint-mcp"]
+      "args": ["-y", "lintbird-mcp"]
     }
   }
 }
@@ -228,7 +228,7 @@ Once the npm package is published, use:
 | `mcp_server.blood` | MCP stdio server and tool handlers. |
 | `*_tests.blood` | Core, CLI parser, MCP server, Git lines, and end-to-end binary tests. |
 | `site/` | Static showcase site, deployed to GitHub Pages. |
-| `npm/` | Launcher for `npx agent-lint` and `npx agent-lint-mcp`. |
+| `npm/` | Launcher for `npx lintbird` and `npx lintbird-mcp`. |
 | `install.sh` | Release downloader and installer. |
 
 The flow is short:
@@ -253,7 +253,7 @@ blood test -k "changed_lines"
 blood test -k "lint_patch"
 ```
 
-The end-to-end test builds `.blood/agent-lint-mcp` if needed, starts the real binary, and sends an MCP handshake plus three tool calls. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, coding guidelines, and the release process.
+The end-to-end test builds `.blood/lintbird-mcp` if needed, starts the real binary, and sends an MCP handshake plus three tool calls. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, coding guidelines, and the release process.
 
 To preview the website locally:
 
