@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" role="img" aria-labelledby="mascotTitle mascotDesc">
+  <title id="mascotTitle">Linty the lint bird</title>
+  <desc id="mascotDesc">A round teal songbird with a cream face and belly, orange beak and scarf, holding a magnifying glass and perched on a branch.</desc>
+  <defs>
+    <radialGradient id="lens" cx="38%" cy="32%" r="75%">
+      <stop offset="0%" stop-color="#F4FBF7"/>
+      <stop offset="55%" stop-color="#B9E0D7"/>
+      <stop offset="100%" stop-color="#7BBDB0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- tail feathers -->
+  <path d="M 420 420 C 472 388 522 352 570 336 C 584 358 568 394 524 422 C 494 442 458 458 428 468 Z" fill="#0A4742" stroke="#12211f" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M 428 456 C 482 440 528 428 584 412 C 578 444 550 470 512 484 C 478 496 448 496 414 492 Z" fill="#0E5E57" stroke="#12211f" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M 448 424 C 492 400 530 374 560 356" fill="none" stroke="#1D7A6E" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 456 466 C 496 454 530 442 560 428" fill="none" stroke="#1D7A6E" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- head tuft -->
+  <path d="M 262 166 C 240 140 238 116 250 98 C 272 112 288 138 292 162 Z" fill="#0A4742" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 358 162 C 368 130 388 110 412 104 C 408 130 390 154 376 170 Z" fill="#0A4742" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 308 158 C 296 116 310 82 334 66 C 348 94 350 130 342 158 Z" fill="#E35D2B" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 322 138 C 320 118 324 102 332 90" fill="none" stroke="#FFB18F" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- perch branch -->
+  <path d="M 104 570 C 218 592 420 590 548 556" fill="none" stroke="#12211f" stroke-width="28" stroke-linecap="round"/>
+  <path d="M 104 570 C 218 592 420 590 548 556" fill="none" stroke="#155A52" stroke-width="16" stroke-linecap="round"/>
+  <path d="M 486 566 C 508 550 526 544 552 540" fill="none" stroke="#12211f" stroke-width="18" stroke-linecap="round"/>
+  <path d="M 486 566 C 508 550 526 544 552 540" fill="none" stroke="#155A52" stroke-width="8" stroke-linecap="round"/>
+  <path d="M 494 554 C 502 542 506 532 506 522" fill="none" stroke="#12211f" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 494 554 C 502 542 506 532 506 522" fill="none" stroke="#155A52" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- feet -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 266 512 L 266 560 M 266 560 C 254 552 240 552 230 560 M 266 560 C 278 552 292 552 302 560 M 266 560 C 262 568 256 574 248 578" stroke="#12211f" stroke-width="20"/>
+    <path d="M 266 512 L 266 560 M 266 560 C 254 552 240 552 230 560 M 266 560 C 278 552 292 552 302 560 M 266 560 C 262 568 256 574 248 578" stroke="#E35D2B" stroke-width="11"/>
+    <path d="M 366 512 L 366 560 M 366 560 C 354 552 340 552 330 560 M 366 560 C 378 552 392 552 402 560 M 366 560 C 370 568 376 574 384 578" stroke="#12211f" stroke-width="20"/>
+    <path d="M 366 512 L 366 560 M 366 560 C 354 552 340 552 330 560 M 366 560 C 378 552 392 552 402 560 M 366 560 C 370 568 376 574 384 578" stroke="#E35D2B" stroke-width="11"/>
+  </g>
+
+  <!-- body -->
+  <path d="M 320 144 C 420 144 486 220 492 330 C 498 440 428 512 318 520 C 212 526 142 462 142 362 C 142 252 210 154 320 144 Z" fill="#0E5E57" stroke="#12211f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M 468 380 C 470 446 414 502 330 514 C 406 498 452 448 468 380 Z" fill="#0A4742" opacity="0.75"/>
+
+  <!-- cream face and belly -->
+  <path d="M 205 286 C 204 220 252 184 320 182 C 388 184 436 220 435 286 C 437 342 420 388 398 424 C 378 458 350 484 318 496 C 286 484 258 458 238 424 C 216 388 203 342 205 286 Z" fill="#F6EEDF" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- eyes -->
+  <circle cx="256" cy="290" r="50" fill="#FFFBF1" stroke="#12211f" stroke-width="8"/>
+  <circle cx="380" cy="290" r="50" fill="#FFFBF1" stroke="#12211f" stroke-width="8"/>
+  <circle cx="244" cy="298" r="22" fill="#12211f"/>
+  <circle cx="368" cy="298" r="22" fill="#12211f"/>
+  <circle cx="236" cy="289" r="7" fill="#FFFBF1"/>
+  <circle cx="360" cy="289" r="7" fill="#FFFBF1"/>
+  <path d="M 224 266 C 236 254 252 250 266 254" fill="none" stroke="#12211f" stroke-width="5" stroke-linecap="round" opacity="0.25"/>
+  <path d="M 348 266 C 360 254 376 250 390 254" fill="none" stroke="#12211f" stroke-width="5" stroke-linecap="round" opacity="0.25"/>
+
+  <!-- cheeks -->
+  <ellipse cx="218" cy="352" rx="22" ry="12" fill="#F2A37B" opacity="0.65"/>
+  <ellipse cx="418" cy="352" rx="22" ry="12" fill="#F2A37B" opacity="0.65"/>
+
+  <!-- beak -->
+  <path d="M 298 330 C 307 321 329 321 338 330 C 338 349 329 365 318 376 C 307 365 298 349 298 330 Z" fill="#E35D2B" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 308 333 C 314 329 322 329 328 333" fill="none" stroke="#FFB18F" stroke-width="4" stroke-linecap="round"/>
+  <path d="M 318 344 L 318 364" fill="none" stroke="#12211f" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- scarf -->
+  <path d="M 184 380 C 246 406 388 406 452 372 L 458 410 C 390 448 242 448 176 416 Z" fill="#E35D2B" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 228 398 L 226 426 M 262 405 L 260 435 M 372 405 L 374 435 M 406 399 L 410 428" fill="none" stroke="#F6EEDF" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+  <path d="M 462 400 C 502 382 538 378 572 386 C 556 406 524 420 480 424 Z" fill="#E35D2B" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 468 420 C 504 424 536 436 558 458 C 530 466 496 458 464 442 Z" fill="#C94A1F" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <ellipse cx="456" cy="408" rx="24" ry="21" fill="#E35D2B" stroke="#12211f" stroke-width="8"/>
+  <path d="M 448 404 C 454 410 460 414 466 416" fill="none" stroke="#FFB18F" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- magnifying glass -->
+  <path d="M 176 402 L 254 478" fill="none" stroke="#12211f" stroke-width="34" stroke-linecap="round"/>
+  <path d="M 176 402 L 254 478" fill="none" stroke="#E35D2B" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="128" cy="350" r="78" fill="url(#lens)" stroke="#12211f" stroke-width="14"/>
+  <circle cx="128" cy="350" r="60" fill="none" stroke="#FFFBF1" stroke-width="4" opacity="0.45"/>
+  <path d="M 84 320 C 98 296 122 284 148 282" fill="none" stroke="#FFFBF1" stroke-width="9" stroke-linecap="round" opacity="0.8"/>
+  <path d="M 106 360 C 98 342 122 334 126 350 C 130 366 146 360 150 346" fill="none" stroke="#E35D2B" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- left wing holding the glass -->
+  <path d="M 190 384 C 222 392 248 420 244 452 C 240 482 208 490 186 468 C 166 448 170 414 190 384 Z" fill="#0A4742" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 204 424 C 214 438 212 454 202 466" fill="none" stroke="#12211f" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+  <path d="M 222 414 C 232 428 230 446 220 460" fill="none" stroke="#12211f" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- right folded wing -->
+  <path d="M 424 368 C 458 388 476 430 454 464 C 436 492 402 484 388 458 C 404 438 416 406 424 368 Z" fill="#0A4742" stroke="#12211f" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M 440 420 C 450 438 446 456 434 466" fill="none" stroke="#12211f" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+  <path d="M 418 428 C 424 446 420 460 412 472" fill="none" stroke="#12211f" stroke-width="4" stroke-linecap="round" opacity="0.6"/>
+</svg>

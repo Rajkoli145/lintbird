@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="site/assets/mascot.jpg" alt="Linty, a fuzzy teal mascot wearing an orange cap and holding a magnifying glass" width="190">
+  <img src="site/assets/mascot.png" alt="Linty, a round teal bird with a cream face and orange scarf holding a magnifying glass" width="190">
   <h1>agent-lint</h1>
   <p><strong>A tiny helper for AI coding tools.</strong><br>Find one symbol, lint only changed lines, and preview comment-safe formatting.</p>
   <p>
@@ -271,4 +271,4 @@ Contributions are welcome: bug reports, new lint rules, language support, docs, 
 
 [MIT](LICENSE) © 2027 Raj Koli 145.
 
-Mascot: Linty the lint spotter, designed for this project.
+Mascot: Linty the lint bird, an original bird mascot inspired by the friendly animal mascots of open source languages.
