@@ -1,0 +1,7 @@
+Package {
+    name: "agent_lint"
+    version: "0.1.0"
+    entry: "agent_lint.main"
+    deps: [Dep { name: "toml", source: .Blood }, Dep { name: "mcp", source: .Blood }, Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }]
+    test_deps: [Dep { name: "mcp.testing", source: .Blood }, Dep { name: "mcp.client", source: .Blood }]
+}

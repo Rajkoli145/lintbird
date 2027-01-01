@@ -1,0 +1,160 @@
+namespace agent_lint.e2e
+
+struct E2eError {
+    message: str,
+}
+
+fn at_str(root: std.json.DocNode, a: str, b: str) -> str {
+    match root.get(a) {
+        .Some(na) => match na.get(b) {
+            .Some(nb) => nb.as_str() ?? "",
+            .None => "",
+        },
+        .None => "",
+    }
+}
+
+fn at3_u64(root: std.json.DocNode, a: str, b: str, c: str) -> u64 {
+    match root.get(a) {
+        .Some(na) => match na.get(b) {
+            .Some(nb) => match nb.get(c) {
+                .Some(nc) => nc.as_u64() ?? 999_999,
+                .None => 999_999,
+            },
+            .None => 999_999,
+        },
+        .None => 999_999,
+    }
+}
+
+fn at3_bool(root: std.json.DocNode, a: str, b: str, c: str) -> bool {
+    match root.get(a) {
+        .Some(na) => match na.get(b) {
+            .Some(nb) => match nb.get(c) {
+                .Some(nc) => nc.as_bool() ?? false,
+                .None => false,
+            },
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+fn id_is(root: std.json.DocNode, want: u64) -> bool {
+    match root.get("id") {
+        .Some(n) => (n.as_u64() ?? 0) == want,
+        .None => false,
+    }
+}
+
+/// Starts the MCP binary, sends all requests on stdin, closes stdin and
+/// returns its captured output. The child handle is consumed on every path.
+fn e2e_err(message: str) -> E2eError {
+    E2eError { message: message.clone() }
+}
+
+fn run_mcp(bin: str, req: [u8]) -> Result<std.sys.Output, E2eError> needs { std.sys.Process } {
+    let child = std.sys.spawn_stdin(std.sys.command(bin)) catch {
+        std.sys.IoError { .. } => return .Err(e2e_err("cannot start the MCP binary")),
+    }
+    let write_failed = false
+    std.sys.PipeChild.write_all(mut child, req) catch {
+        std.sys.IoError { .. } => { write_failed = true }
+    }
+    if write_failed {
+        std.sys.PipeChild.abort(move child)
+        return .Err(e2e_err("cannot write to the MCP binary stdin"))
+    }
+    std.sys.PipeChild.close_stdin(mut child)
+    let out = std.sys.PipeChild.close(move child) catch {
+        std.sys.IoError { .. } => return .Err(e2e_err("cannot read the MCP binary output")),
+    }
+    .Ok(out)
+}
+
+/// Runs `blood build` only when the MCP binary is missing.
+fn ensure_binary(bin: str) -> Result<(), E2eError> needs { std.sys.Fs, std.sys.Process } {
+    let exists = std.sys.Fs.exists(bin) catch {
+        std.sys.IoError { .. } => return .Err(e2e_err("cannot check the MCP binary")),
+    }
+    if exists { return .Ok(()) }
+    let b = std.sys.command("blood")
+    std.sys.arg(mut b, "build")
+    std.sys.arg(mut b, "agent_lint.mcp_server.main")
+    std.sys.arg(mut b, "-o")
+    std.sys.arg(mut b, bin)
+    std.sys.Process.run(b) catch {
+        std.sys.IoError { .. } => return .Err(e2e_err("cannot run blood build")),
+        std.sys.Nonzero { .. } => return .Err(e2e_err("blood build failed")),
+    }
+    .Ok(())
+}
+
+test "built mcp binary answers initialize and tools/call over stdio" {
+    provide { std.sys.Host } {
+        let bin = ".blood/agent-lint-mcp"
+        ensure_binary(bin)?
+
+        let tb = std.r#test.TempDir.with_prefix("agent-lint-e2e")?
+        defer std.r#test.TempDir.close_quiet(move tb)
+        let lib = tb.join("lib.rs")?
+        let bad = tb.join("bad.rs")?
+        let toml_path = tb.join("demo.toml")?
+        std.sys.write_text(lib, "fn hello() {\n    1\n}\n")?
+        std.sys.write_text(bad, "let a = 2;   \n")?
+        std.sys.write_text(toml_path, "# keep me\nname=\"demo\"\n")?
+
+        let req = std.bytes.Bytes.new()
+        req.push_str("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"e2e\",\"version\":\"0.1\"}}}\n")
+        req.push_str("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        req.push_str("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"search_symbols\",\"arguments\":{\"query\":\"hello\",\"path\":")
+        std.json.push_str(mut req, lib)
+        req.push_str("}}}\n")
+        req.push_str("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"lint_patch\",\"arguments\":{\"path\":")
+        std.json.push_str(mut req, bad)
+        req.push_str(",\"lines\":[1]}}}\n")
+        req.push_str("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"format_diff\",\"arguments\":{\"path\":")
+        std.json.push_str(mut req, toml_path)
+        req.push_str("}}}\n")
+
+        let out = match run_mcp(bin, req.view_of()) {
+            .Ok(o) => o,
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        assert out.stderr.is_empty()
+        let lines = out.stdout.lines()
+        assert lines.len() == 4
+
+        // 1: initialize reply
+        let d0 = std.json.Doc.parse(lines[0])?
+        let r0 = d0.root()
+        assert id_is(r0, 1)
+        assert at_str(r0, "result", "protocolVersion") == "2025-11-25"
+        assert (r0.get("result").is_some())
+
+        // 2: search_symbols reply
+        let d1 = std.json.Doc.parse(lines[1])?
+        let r1 = d1.root()
+        assert id_is(r1, 2)
+        assert at3_u64(r1, "result", "structuredContent", "count") == 1
+        assert lines[1].contains("fn hello()")
+
+        // 3: lint_patch reply
+        let d2 = std.json.Doc.parse(lines[2])?
+        let r2 = d2.root()
+        assert id_is(r2, 3)
+        assert at3_u64(r2, "result", "structuredContent", "count") == 1
+        assert lines[2].contains("trailing_whitespace")
+
+        // 4: format_diff reply is a preview only
+        let d3 = std.json.Doc.parse(lines[3])?
+        let r3 = d3.root()
+        assert id_is(r3, 4)
+        assert at3_bool(r3, "result", "structuredContent", "changed")
+        assert lines[3].contains("# keep me")
+        assert std.sys.Fs.read_text(toml_path)? == "# keep me\nname=\"demo\"\n"
+    }
+}

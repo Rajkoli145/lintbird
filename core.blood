@@ -1,0 +1,350 @@
+namespace agent_lint.core
+
+// Core logic for agent-lint. These functions are pure: they take text and
+// return results. They do not read or write files.
+
+@derive(std.Json)
+pub struct SymbolMatch {
+    pub path: str,
+    pub start_line: u64,
+    pub end_line: u64,
+    pub truncated: bool,
+    pub text: str,
+}
+
+@derive(std.Json)
+pub struct LintIssue {
+    pub line: u64,
+    pub rule: str,
+    pub message: str,
+}
+
+@derive(std.Json)
+pub struct FormatPreview {
+    pub changed: bool,
+    pub before: str,
+    pub after: str,
+    pub diff: str,
+}
+
+// ---------------------------------------------------------------------------
+// search_symbols
+// ---------------------------------------------------------------------------
+
+/// Find definitions of `query` in `source` and return short code blocks.
+/// Line numbers are 1-based. `max_lines` limits the size of each block.
+/// `max_results` limits the number of matches. A value of 0 uses a default.
+pub fn search_symbols(
+    path: str,
+    source: str,
+    query: str,
+    max_lines: u64,
+    max_results: u64,
+) -> Vec<SymbolMatch> {
+    let line_limit = if max_lines == 0 { 60 } else { max_lines }
+    let result_limit = if max_results == 0 { 20 } else { max_results }
+    let lines = source.lines()
+    let total = lines.len()
+    let found = Vec.new<SymbolMatch>()
+    for i in 0..total {
+        if found.len() >= result_limit { break }
+        let name_opt = def_name(lines[i])
+        if name_opt is .Some(name) {
+            if name_matches(name, query) {
+                let natural_end = if uses_indent(lines[i]) {
+                    indent_end(lines.view_of(), i)
+                } else {
+                    brace_end(lines.view_of(), i)
+                }
+                let span = natural_end - i + 1
+                let end = if span > line_limit { i + line_limit - 1 } else { natural_end }
+                let truncated = span > line_limit
+                let body = Vec.new<str>()
+                for j in i..=end {
+                    body.push(lines[j].clone())
+                }
+                found.push(SymbolMatch {
+                    path: path.clone(),
+                    start_line: i + 1,
+                    end_line: end + 1,
+                    truncated,
+                    text: std.text.join(body, "\n"),
+                })
+            }
+        }
+    }
+    found
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+}
+
+fn is_modifier(word: str) -> bool {
+    match word {
+        "pub" | "priv" | "public" | "private" | "export" | "async" | "static"
+        | "final" | "abstract" | "unsafe" | "extern" | "inline" | "default"
+        | "override" | "open" | "sealed" => true,
+        _ => false,
+    }
+}
+
+fn is_def_keyword(word: str) -> bool {
+    match word {
+        "fn" | "func" | "function" | "def" | "class" | "struct" | "enum"
+        | "trait" | "interface" | "type" => true,
+        _ => false,
+    }
+}
+
+/// Return the name on a definition line, or .None when the line is not a
+/// definition. Supports Rust, JavaScript, TypeScript, Go, Python and Blood
+/// style keywords.
+pub fn def_name(line: str) -> Option<str> {
+    let s = line.trim()
+    let n = s.len()
+    loop (pos: u64 = 0, expect: bool = false) {
+        if pos >= n { break .None }
+        let b = s.byte(pos)
+        if b == 32 || b == 9 {
+            continue(pos + 1, expect)
+        }
+        if !is_ident_byte(b) {
+            if expect { break .None }
+            continue(pos + 1, expect)
+        }
+        let start = pos
+        let end = pos
+        while end < n && (is_ident_byte(s.byte(end)) || s.byte(end) == 46) {
+            end += 1
+        }
+        let word = s[start..end]
+        if expect {
+            let clean = loop (i: u64 = word.len()) {
+                if i == 0 { break word }
+                if word.byte(i - 1) == 46 { continue(i - 1) }
+                break word[0..i]
+            }
+            if clean.len() == 0 { break .None }
+            break .Some(clean.clone())
+        }
+        if is_modifier(word) {
+            continue(end, expect)
+        }
+        if is_def_keyword(word) {
+            continue(end, true)
+        }
+        break .None
+    }
+}
+
+fn name_matches(full: str, query: str) -> bool {
+    if full == query { return true }
+    // Check the last segment after a dot (for names like Type.method).
+    let parts = full.split(".")
+    parts[parts.len() - 1] == query
+}
+
+fn uses_indent(line: str) -> bool {
+    let t = line.trim()
+    t.ends_with(":") && !t.contains("{")
+}
+
+fn indent_of(line: str) -> u64 {
+    let n = line.len()
+    loop (i: u64 = 0) {
+        if i >= n { break i }
+        let b = line.byte(i)
+        if b == 32 || b == 9 { continue(i + 1) }
+        break i
+    }
+}
+
+fn indent_end(lines: [str], start: u64) -> u64 {
+    let base = indent_of(lines[start])
+    let total = lines.len()
+    loop (i: u64 = start + 1, last: u64 = start) {
+        if i >= total { break last }
+        let line = lines[i]
+        if line.trim().is_empty() { continue(i + 1, last) }
+        if indent_of(line) <= base { break last }
+        continue(i + 1, i)
+    }
+}
+
+fn has_open_brace(line: str) -> bool {
+    let n = line.len()
+    loop (i: u64 = 0, quote: u8 = 0) {
+        if i >= n { break false }
+        let b = line.byte(i)
+        if quote != 0 {
+            if b == 92 { continue(i + 2, quote) }
+            if b == quote { continue(i + 1, 0) }
+            continue(i + 1, quote)
+        }
+        if b == 34 || b == 39 { continue(i + 1, b) }
+        if b == 47 && i + 1 < n && line.byte(i + 1) == 47 { break false }
+        if b == 35 { break false }
+        if b == 123 { break true }
+        continue(i + 1, 0)
+    }
+}
+
+fn brace_delta(line: str) -> i64 {
+    let n = line.len()
+    loop (i: u64 = 0, depth: i64 = 0, quote: u8 = 0) {
+        if i >= n { break depth }
+        let b = line.byte(i)
+        if quote != 0 {
+            if b == 92 { continue(i + 2, depth, quote) }
+            if b == quote { continue(i + 1, depth, 0) }
+            continue(i + 1, depth, quote)
+        }
+        if b == 34 || b == 39 { continue(i + 1, depth, b) }
+        if b == 47 && i + 1 < n && line.byte(i + 1) == 47 { break depth }
+        if b == 35 { break depth }
+        if b == 123 { continue(i + 1, depth + 1, 0) }
+        if b == 125 { continue(i + 1, depth - 1, 0) }
+        continue(i + 1, depth, 0)
+    }
+}
+
+fn brace_end(lines: [str], start: u64) -> u64 {
+    let total = lines.len()
+    let scan_end = if start + 4 < total { start + 4 } else { total }
+    let k = loop (i: u64 = start, at: u64 = start, found: bool = false) {
+        if i >= scan_end { break at }
+        if !found && has_open_brace(lines[i]) { continue(i + 1, i, true) }
+        if found { break at }
+        continue(i + 1, at, found)
+    }
+    if !has_open_brace(lines[k]) { return start }
+    loop (i: u64 = k, depth: i64 = 0) {
+        if i >= total { break total - 1 }
+        let d = brace_delta(lines[i])
+        let nd = depth + d
+        if i == k {
+            if nd <= 0 { break k }
+            continue(k + 1, nd)
+        }
+        if nd <= 0 { break i }
+        continue(i + 1, nd)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// lint_patch (core part)
+// ---------------------------------------------------------------------------
+
+/// Check only the given 1-based line numbers and return issues.
+pub fn lint_lines(source: str, changed: [u64]) -> Vec<LintIssue> {
+    let lines = source.lines()
+    let total = lines.len()
+    let issues = Vec.new<LintIssue>()
+    let seen = Set.new<u64>()
+    for ln in changed {
+        if ln == 0 || ln > total { continue }
+        if !seen.insert(ln) { continue }
+        let line = lines[ln - 1]
+        let n = line.len()
+        if n > 0 {
+            let last = line.byte(n - 1)
+            if last == 32 || last == 9 || last == 13 {
+                issues.push(LintIssue {
+                    line: ln,
+                    rule: "trailing_whitespace",
+                    message: "remove trailing whitespace",
+                })
+            }
+        }
+        let lead: u64 = 0
+        let has_tab = false
+        while lead < n {
+            let b = line.byte(lead)
+            if b == 9 { has_tab = true }
+            if b != 32 && b != 9 { break }
+            lead += 1
+        }
+        if has_tab {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "tab_indent",
+                message: "use spaces for indentation",
+            })
+        }
+        if line.contains("TODO") || line.contains("FIXME") {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "todo_marker",
+                message: "resolve or link the TODO or FIXME marker",
+            })
+        }
+        if n > 120 {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "long_line",
+                message: "split lines longer than 120 characters",
+            })
+        }
+    }
+    issues
+}
+
+// ---------------------------------------------------------------------------
+// format_diff (core part)
+// ---------------------------------------------------------------------------
+
+/// Format TOML text and return a preview. It does not touch the disk.
+/// The `toml` package keeps comments and exact scalar values.
+pub fn format_toml_preview(path: str, source: str) -> FormatPreview fails { toml.Error } {
+    let after = toml.format(source)?
+    let changed = after != source
+    let diff = if changed { unified_preview(path, source, after) } else { "" }
+    FormatPreview {
+        changed,
+        before: source.clone(),
+        after,
+        diff,
+    }
+}
+
+/// Build a small unified diff for one changed region.
+pub fn unified_preview(path: str, before: str, after: str) -> str {
+    let a = before.lines()
+    let b = after.lines()
+    let a_len = a.len()
+    let b_len = b.len()
+    let p: u64 = 0
+    while p < a_len && p < b_len && a[p] == b[p] {
+        p += 1
+    }
+    let s: u64 = 0
+    while s < a_len - p && s < b_len - p && a[a_len - 1 - s] == b[b_len - 1 - s] {
+        s += 1
+    }
+    let old_count = a_len - p - s
+    let new_count = b_len - p - s
+    let out = Vec.new<str>()
+    let head_a = "--- a/"
+    head_a.push(path)
+    out.push(head_a)
+    let head_b = "+++ b/"
+    head_b.push(path)
+    out.push(head_b)
+    let old_start = p + 1
+    let new_start = p + 1
+    out.push("@@ -${old_start},${old_count} +${new_start},${new_count} @@")
+    for i in p..(p + old_count) {
+        let row = "-"
+        row.push(a[i])
+        out.push(row)
+    }
+    for i in p..(p + new_count) {
+        let row = "+"
+        row.push(b[i])
+        out.push(row)
+    }
+    let text = std.text.join(out, "\n")
+    text.push("\n")
+    text
+}

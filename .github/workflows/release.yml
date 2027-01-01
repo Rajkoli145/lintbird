@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+            target: macos-arm64
+            asset: agent-lint-macos-arm64.tar.gz
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            target: linux-x64
+            asset: agent-lint-linux-x86_64.tar.gz
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            target: linux-arm64
+            asset: agent-lint-linux-arm64.tar.gz
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
+      - name: Install Blood
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Build CLI and MCP binary
+        run: |
+          mkdir -p dist
+          blood build agent_lint.main --target ${{ matrix.target }} -o dist/agent-lint
+          blood build agent_lint.mcp_server.main --target ${{ matrix.target }} -o dist/agent-lint-mcp
+          ls -lh dist
+
+      - name: Package
+        run: |
+          tar -czf "${{ matrix.asset }}" -C dist agent-lint agent-lint-mcp
+          rm -rf dist
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Make checksums
+        run: |
+          cd dist
+          sha256sum agent-lint-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes

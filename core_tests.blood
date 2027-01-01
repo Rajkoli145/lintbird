@@ -1,0 +1,132 @@
+namespace agent_lint.core
+
+test "search_symbols finds a rust function block" {
+    let src = r#"fn main() {
+    let x = 1;
+}
+
+pub fn target(a: u64) -> u64 {
+    if a > 0 {
+        a + 1
+    } else {
+        0
+    }
+}
+
+fn other() {}
+"#
+    let got = search_symbols("src/lib.rs", src, "target", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 5
+    assert got[0].end_line == 11
+    assert !got[0].truncated
+    assert got[0].text.starts_with("pub fn target")
+}
+
+test "search_symbols truncates to max_lines" {
+    let src = r#"fn big() {
+    a();
+    b();
+    c();
+}
+"#
+    let got = search_symbols("big.rs", src, "big", 3, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 1
+    assert got[0].end_line == 3
+    assert got[0].truncated
+}
+
+test "search_symbols finds a python function by indentation" {
+    let src = r#"import os
+
+def helper(x):
+    if x:
+        return x + 1
+    return 0
+
+def other():
+    pass
+"#
+    let got = search_symbols("app.py", src, "helper", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 3
+    assert got[0].end_line == 6
+    assert !got[0].truncated
+}
+
+test "search_symbols matches a dot method name" {
+    let src = r#"pub fn Vec.len(v: Vec<u64>) -> u64 {
+    0
+}
+"#
+    let got = search_symbols("x.blood", src, "len", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 1
+    assert got[0].end_line == 3
+}
+
+test "search_symbols respects max_results" {
+    let src = r#"fn dup() {}
+fn dup() {}
+fn dup() {}
+"#
+    let got = search_symbols("x.rs", src, "dup", 60, 2)
+    assert got.len() == 2
+}
+
+test "search_symbols returns nothing for an unknown name" {
+    let got = search_symbols("x.rs", "fn known() {}\n", "missing", 60, 10)
+    assert got.len() == 0
+}
+
+test "lint_lines reports only the given lines" {
+    let src = "let a = 1;\nlet b = 2;   \n\tlet c = 3;\nlet d = 4; // TODO fix\nlet e = 5;\n"
+    let issues = lint_lines(src, [1, 2, 3, 5])
+    assert issues.len() == 2
+    assert issues[0].line == 2
+    assert issues[0].rule == "trailing_whitespace"
+    assert issues[1].line == 3
+    assert issues[1].rule == "tab_indent"
+}
+
+test "lint_lines reports todo markers and long lines on changed lines" {
+    let long = "let x = 1; // this line is made long to pass the limit of one hundred and twenty characters in total, yes really and even more text here"
+    let src = "// TODO: fix me\n$long\n"
+    let issues = lint_lines(src, [1, 2])
+    assert issues.len() == 2
+    assert issues[0].rule == "todo_marker"
+    assert issues[1].rule == "long_line"
+}
+
+test "lint_lines ignores duplicate and out of range lines" {
+    let src = "ok\n"
+    let issues = lint_lines(src, [0, 1, 1, 99])
+    assert issues.len() == 0
+}
+
+test "format_toml_preview keeps comments and returns a diff" {
+    let src = r#"# top comment
+name="demo"
+[tools]
+enabled=true # keep me
+"#
+    let p = format_toml_preview("demo.toml", src)?
+    assert p.changed
+    assert p.after.contains("# top comment")
+    assert p.after.contains("# keep me")
+    assert p.diff.contains("--- a/demo.toml")
+    assert p.diff.contains("+++ b/demo.toml")
+}
+
+test "format_toml_preview reports no change for clean toml" {
+    let src = "name = \"demo\"\n"
+    let p = format_toml_preview("demo.toml", src)?
+    assert !p.changed
+    assert p.diff == ""
+}
+
+test "format_toml_preview fails on bad toml" {
+    let r: Result<FormatPreview, toml.Error> = try format_toml_preview("bad.toml", "name = [")
+    assert r.is_err()
+}

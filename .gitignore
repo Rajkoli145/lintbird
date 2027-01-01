@@ -1,0 +1,10 @@
+.blood/
+.freebuff/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/agent_lint

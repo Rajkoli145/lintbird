@@ -1,0 +1,211 @@
+namespace agent_lint.mcp_server
+
+// MCP stdio server for agent-lint. It exposes the same core functions as the
+// CLI: search_symbols, lint_patch and format_diff.
+
+const SEARCH_SCHEMA: str = r#"{"type":"object","properties":{"query":{"type":"string","description":"Symbol name to find"},"path":{"type":"string","description":"File to search"},"max_lines":{"type":"integer","minimum":1,"description":"Limit each code block (default 60)"},"max_results":{"type":"integer","minimum":1,"description":"Limit matches (default 20)"}},"required":["query","path"]}"#
+
+const LINT_SCHEMA: str = r#"{"type":"object","properties":{"path":{"type":"string","description":"File to check"},"lines":{"type":"array","items":{"type":"integer","minimum":1},"description":"Changed 1-based line numbers. When omitted, read changed lines from git status and diff."}},"required":["path"]}"#
+
+const FORMAT_SCHEMA: str = r#"{"type":"object","properties":{"path":{"type":"string","description":"TOML file to format"},"apply":{"type":"boolean","description":"Write changes to disk (default false)"}},"required":["path"]}"#
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct SearchArgs {
+    query: str,
+    path: str,
+    max_lines: Option<u64> = .None,
+    max_results: Option<u64> = .None,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct LintArgs {
+    path: str,
+    lines: Option<Vec<u64>> = .None,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+struct FormatArgs {
+    path: str,
+    apply: Option<bool> = .None,
+}
+
+@derive(std.Json)
+struct SearchToolOut {
+    path: str,
+    count: u64,
+    matches: Vec<agent_lint.core.SymbolMatch>,
+}
+
+@derive(std.Json)
+struct LintToolOut {
+    file: str,
+    count: u64,
+    issues: Vec<agent_lint.core.LintIssue>,
+}
+
+fn new_session() -> mcp.Session fails { mcp.Error } {
+    let tools = [
+        mcp.Tool.new(
+            "search_symbols",
+            "Find a symbol by name and return a short code block. Read-only.",
+            mcp.Schema.parse(SEARCH_SCHEMA)?,
+        ),
+        mcp.Tool.new(
+            "lint_patch",
+            "Check only changed lines and return rule names and line numbers. Read-only. When lines is omitted, use changed lines from git status and diff.",
+            mcp.Schema.parse(LINT_SCHEMA)?,
+        ),
+        mcp.Tool.new(
+            "format_diff",
+            "Preview comment-preserving TOML formatting. Writes only when apply is true.",
+            mcp.Schema.parse(FORMAT_SCHEMA)?,
+        ),
+    ]
+    let tool_list = tools.to_vec()
+    let catalog = mcp.Catalog.new(tools: tool_list)?
+    mcp.Session.new(mcp.Session.Config.new("agent-lint", "0.1.0"), move catalog)?
+}
+
+fn read_file_or_error(path: str) -> Result<str, mcp.Tool.Result> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return .Err(mcp.Tool.Result.error("cannot read file: $path")),
+        std.Malformed { .. } => return .Err(mcp.Tool.Result.error("file is not valid UTF-8: $path")),
+    }
+    .Ok(text)
+}
+
+fn search_tool(args: SearchArgs) -> mcp.Tool.Result needs { std.sys.Fs } fails { mcp.Error } {
+    let source = match read_file_or_error(args.path) {
+        .Ok(text) => text,
+        .Err(result) => return result,
+    }
+    let matches = agent_lint.core.search_symbols(
+        args.path,
+        source,
+        args.query,
+        args.max_lines ?? 0,
+        args.max_results ?? 0,
+    )
+    let res = SearchToolOut { path: args.path.clone(), count: matches.len(), matches }
+    mcp.Tool.Result.structured(res)?
+}
+
+fn lint_tool(move args: LintArgs) -> mcp.Tool.Result needs { std.sys.Fs, std.sys.Process } fails { mcp.Error } {
+    let source = match read_file_or_error(args.path) {
+        .Ok(text) => text,
+        .Err(result) => return result,
+    }
+    let changed: Vec<u64> = match args.lines {
+        .Some(lines) => lines,
+        .None => {
+            let gl = agent_lint.git_lines.changed_lines(args.path)
+            match gl.error {
+                .Some(msg) => return mcp.Tool.Result.error(msg),
+                .None => ()
+            }
+            if gl.untracked {
+                let all = Vec.new<u64>()
+                let count = source.lines().len()
+                for i in 0..count {
+                    all.push(i + 1)
+                }
+                all
+            } else {
+                gl.lines
+            }
+        }
+    }
+    let issues = agent_lint.core.lint_lines(source, changed.view_of())
+    let res = LintToolOut { file: args.path.clone(), count: issues.len(), issues }
+    mcp.Tool.Result.structured(res)?
+}
+
+fn format_tool(args: FormatArgs) -> mcp.Tool.Result needs { std.sys.Fs } fails { mcp.Error } {
+    let apply = args.apply ?? false
+    let source = match read_file_or_error(args.path) {
+        .Ok(text) => text,
+        .Err(result) => return result,
+    }
+    let result: Result<agent_lint.core.FormatPreview, toml.Error> =
+        try agent_lint.core.format_toml_preview(args.path, source)
+    let preview = match result {
+        .Ok(p) => p,
+        .Err(_) => return mcp.Tool.Result.error("invalid TOML in ${args.path}"),
+    }
+    if apply && preview.changed {
+        std.sys.write_text(args.path, preview.after) catch {
+            std.sys.IoError { .. } => return mcp.Tool.Result.error("cannot write file: ${args.path}"),
+        }
+    }
+    mcp.Tool.Result.structured(preview)?
+}
+
+fn handle_tool(call: mcp.Tool.Call) -> mcp.Tool.Result needs { std.sys.Fs, std.sys.Process } fails { mcp.Error } {
+    match call.name {
+        "search_symbols" => {
+            let decoded = try call.decode<SearchArgs>()
+            match decoded {
+                .Ok(args) => search_tool(args)?,
+                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+            }
+        }
+        "lint_patch" => {
+            let decoded = try call.decode<LintArgs>()
+            match decoded {
+                .Ok(args) => lint_tool(move args)?,
+                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+            }
+        }
+        "format_diff" => {
+            let decoded = try call.decode<FormatArgs>()
+            match decoded {
+                .Ok(args) => format_tool(args)?,
+                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+            }
+        }
+        _ => mcp.Tool.Result.error("unknown tool: ${call.name}"),
+    }
+}
+
+fn handle_event(
+    mut session: mcp.Session,
+    move event: mcp.Event,
+) needs { std.sys.Fs, std.sys.Process } fails { mcp.Error } {
+    match move event {
+        .CallTool { call } => {
+            let result = handle_tool(call)?
+            let _ = session.reply_tool(call.id, move result)
+        }
+        _ => ()
+    }
+}
+
+/// Run the MCP server over stdin/stdout until EOF. Returns the exit code.
+pub fn serve() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try {
+        let session = new_session()?
+        let runner = mcp.stdio.Runner.new()
+        while runner.next(mut session)? is .Some(event) {
+            handle_event(mut session, move event)?
+        }
+        0
+    } catch {
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("agent-lint mcp: $message")
+            1
+        }
+        mcp.stdio.Error { message, .. } => {
+            std.sys.Stdio.eprintln("agent-lint mcp: $message")
+            1
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        serve()
+    }
+}

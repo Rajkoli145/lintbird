@@ -1,0 +1,209 @@
+namespace agent_lint.mcp_server
+
+fn test_git(dir: str, args: [str]) -> () needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let c = std.sys.command("git")
+    std.sys.in_dir(mut c, dir)
+    for a in args {
+        std.sys.arg(mut c, a)
+    }
+    let _ = std.sys.Process.run(c)?
+}
+
+test "mcp handshake reaches Ready and lists the three tools" {
+    let server = new_session()?
+    let cfg = mcp.client.Client.Config {
+        client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+        mode: .Legacy,
+    }
+    let client = mcp.client.Client.new(move cfg)?
+    let pair = mcp.testing.Pair.new(move client, move server)
+
+    assert pair.client.start()? is .Some
+    let boot = pair.pump()
+    assert boot.server_events.len() == 1
+    assert boot.server_events[0] is .Initialized
+    assert boot.client_events.len() == 1
+    assert boot.client_events[0] is .Ready { era: .Handshake, .. }
+    assert pair.client.protocol_version() == .Some("2025-11-25")
+
+    let list_id = pair.client.list_tools_page()?
+    let res = pair.pump()
+    let found = false
+    for ev in move res.client_events {
+        match ev {
+            .Response { call, response: .Tools { page } } => {
+                assert call == list_id
+                assert page.tools.len() == 3
+                for tool in page.tools {
+                    if tool.name == "search_symbols" || tool.name == "lint_patch"
+                        || tool.name == "format_diff"
+                    {
+                        found = true
+                    }
+                }
+            }
+            _ => ()
+        }
+    }
+    assert found
+}
+
+test "mcp tools search_symbols, lint_patch and format_diff call the core" {
+    provide { std.sys.MemFs, std.sys.SystemProcess } {
+        std.sys.write_text("lib.rs", "fn hello() {\n    1\n}\n")?
+        std.sys.write_text("bad.rs", "let a = 2;   \n")?
+        std.sys.write_text("demo.toml", "# keep me\nname=\"demo\"\n")?
+
+        let server = new_session()?
+        let cfg = mcp.client.Client.Config {
+            client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+            mode: .Legacy,
+        }
+        let client = mcp.client.Client.new(move cfg)?
+        let pair = mcp.testing.Pair.new(move client, move server)
+        assert pair.client.start()? is .Some
+        let _ = pair.pump()
+
+        // search_symbols
+        let search_args = mcp.JsonObject.parse("{\"query\":\"hello\",\"path\":\"lib.rs\"}")?
+        let sid = pair.client.call_tool("search_symbols", .Some(search_args))?
+        let se = pair.pump_client_to_server()
+        for ev in move se { handle_event(mut pair.server, move ev)? }
+        let ce = pair.pump_server_to_client()
+        let got_search = false
+        for ev in move ce {
+            match ev {
+                .Response { call, response: .CallTool { outcome: .Complete { result } } } => {
+                    assert call == sid
+                    assert !result.is_error
+                    let .Some(val) = result.structured else { assert false; return }
+                    assert val.as_str().contains("\"count\":1")
+                    assert val.as_str().contains("fn hello()")
+                    got_search = true
+                }
+                _ => ()
+            }
+        }
+        assert got_search
+
+        // lint_patch
+        let lint_args = mcp.JsonObject.parse("{\"path\":\"bad.rs\",\"lines\":[1]}")?
+        let lid = pair.client.call_tool("lint_patch", .Some(lint_args))?
+        let se2 = pair.pump_client_to_server()
+        for ev in move se2 { handle_event(mut pair.server, move ev)? }
+        let ce2 = pair.pump_server_to_client()
+        let got_lint = false
+        for ev in move ce2 {
+            match ev {
+                .Response { call, response: .CallTool { outcome: .Complete { result } } } => {
+                    assert call == lid
+                    assert !result.is_error
+                    let .Some(val) = result.structured else { assert false; return }
+                    assert val.as_str().contains("\"count\":1")
+                    assert val.as_str().contains("trailing_whitespace")
+                    got_lint = true
+                }
+                _ => ()
+            }
+        }
+        assert got_lint
+
+        // format_diff preview does not write
+        let fmt_args = mcp.JsonObject.parse("{\"path\":\"demo.toml\"}")?
+        let fid = pair.client.call_tool("format_diff", .Some(fmt_args))?
+        let se3 = pair.pump_client_to_server()
+        for ev in move se3 { handle_event(mut pair.server, move ev)? }
+        let ce3 = pair.pump_server_to_client()
+        let got_fmt = false
+        for ev in move ce3 {
+            match ev {
+                .Response { call, response: .CallTool { outcome: .Complete { result } } } => {
+                    assert call == fid
+                    assert !result.is_error
+                    let .Some(val) = result.structured else { assert false; return }
+                    assert val.as_str().contains("\"changed\":true")
+                    assert val.as_str().contains("# keep me")
+                    got_fmt = true
+                }
+                _ => ()
+            }
+        }
+        assert got_fmt
+        assert std.sys.Fs.read_text("demo.toml")? == "# keep me\nname=\"demo\"\n"
+
+        // format_diff with apply writes and keeps comments
+        let apply_args = mcp.JsonObject.parse("{\"path\":\"demo.toml\",\"apply\":true}")?
+        let aid = pair.client.call_tool("format_diff", .Some(apply_args))?
+        let se4 = pair.pump_client_to_server()
+        for ev in move se4 { handle_event(mut pair.server, move ev)? }
+        let ce4 = pair.pump_server_to_client()
+        let got_apply = false
+        for ev in move ce4 {
+            match ev {
+                .Response { call, response: .CallTool { outcome: .Complete { result } } } => {
+                    assert call == aid
+                    assert !result.is_error
+                    got_apply = true
+                }
+                _ => ()
+            }
+        }
+        assert got_apply
+        let written = std.sys.Fs.read_text("demo.toml")?
+        assert written.contains("# keep me")
+        assert written.contains("name = \"demo\"")
+    }
+}
+
+test "lint_patch reads changed lines from git when lines are omitted" {
+    provide { std.sys.Host } {
+        let tb = std.r#test.TempDir.with_prefix("agent-lint-lintgit")?
+        defer std.r#test.TempDir.close_quiet(move tb)
+        let dir = tb.path()
+        let rs = tb.join("app.rs")?
+        std.sys.write_text(rs, "fn a() {\n    let x = 1;\n    let old = 2;\n}\n")?
+        test_git(dir, ["init", "-q"])?
+        test_git(dir, ["add", "app.rs"])?
+        test_git(dir, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "init"])?
+
+        // Only line 3 is changed in the worktree.
+        std.sys.write_text(rs, "fn a() {\n    let x = 1;\n    let old = 2;   \n}\n")?
+
+        let server = new_session()?
+        let cfg = mcp.client.Client.Config {
+            client: mcp.Implementation { name: "test-client", version: "0.1.0" },
+            mode: .Legacy,
+        }
+        let client = mcp.client.Client.new(move cfg)?
+        let pair = mcp.testing.Pair.new(move client, move server)
+        assert pair.client.start()? is .Some
+        let _ = pair.pump()
+
+        let raw = std.bytes.Bytes.new()
+        raw.push_str("{\"path\":")
+        std.json.push_str(mut raw, rs)
+        raw.push_str("}")
+        let args = mcp.JsonObject.parse(raw.into_str_lossy())?
+        let lid = pair.client.call_tool("lint_patch", .Some(args))?
+        let se = pair.pump_client_to_server()
+        for ev in move se { handle_event(mut pair.server, move ev)? }
+        let ce = pair.pump_server_to_client()
+        let got = false
+        for ev in move ce {
+            match ev {
+                .Response { call, response: .CallTool { outcome: .Complete { result } } } => {
+                    assert call == lid
+                    assert !result.is_error
+                    let .Some(val) = result.structured else { assert false; return }
+                    let text = val.as_str()
+                    assert text.contains("\"count\":1")
+                    assert text.contains("\"line\":3")
+                    assert text.contains("trailing_whitespace")
+                    got = true
+                }
+                _ => ()
+            }
+        }
+        assert got
+    }
+}
