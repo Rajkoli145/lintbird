@@ -2,6 +2,11 @@
   "name": "agent-lint",
   "version": "0.1.0",
   "description": "Small helper for AI coding tools: search symbols, lint changed lines, and preview TOML formatting.",
+  "license": "MIT",
+  "homepage": "https://rajkoli145.github.io/agent-lint/",
+  "bugs": {
+    "url": "https://github.com/Rajkoli145/agent-lint/issues"
+  },
   "bin": {
     "agent-lint": "npm/agent-lint.js",
     "agent-lint-mcp": "npm/agent-lint-mcp.js"

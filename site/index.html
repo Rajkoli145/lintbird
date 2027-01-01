@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agent-lint — a tiny helper for AI coding tools</title>
+  <meta name="description" content="agent-lint gives AI coding tools three focused abilities: find one symbol, lint only changed lines, and preview comment-preserving formatting. CLI and MCP server in one small binary.">
+  <meta name="theme-color" content="#0e5e57">
+  <meta property="og:title" content="agent-lint — a tiny helper for AI coding tools">
+  <meta property="og:description" content="Find one symbol, lint only changed lines, and preview comment-safe formatting. CLI and MCP server built in Blood.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rajkoli145.github.io/agent-lint/">
+  <meta property="og:image" content="https://rajkoli145.github.io/agent-lint/assets/mascot.jpg">
+  <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="agent-lint home">
+        <img class="brand-mark" src="./assets/mascot.jpg" alt="" width="40" height="40">
+        <span>agent-lint</span>
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="#actions">What it does</a>
+        <a href="#install">Install</a>
+        <a href="#how">How it works</a>
+        <a href="#mcp">MCP</a>
+        <a href="#open-source">Open source</a>
+      </nav>
+      <a class="btn btn-small btn-ghost" href="https://github.com/Rajkoli145/agent-lint">
+        GitHub
+        <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14"><path d="M4 12 12 4M6 4h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Open source, MIT licensed</p>
+          <h1>Tiny helper for AI-written code.</h1>
+          <p class="hero-lede">agent-lint gives your coding agent three focused tools: find one symbol without reading the whole file, lint only the lines that changed, and preview comment-safe formatting before anything is written.</p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#install">Install in one line</a>
+            <a class="btn btn-secondary" href="https://github.com/Rajkoli145/agent-lint">View the source</a>
+          </div>
+          <ul class="hero-facts" aria-label="Highlights">
+            <li>CLI and MCP server</li>
+            <li>One native binary</li>
+            <li>Read-only by default</li>
+          </ul>
+        </div>
+
+        <div class="hero-art">
+          <div class="mascot-stage">
+            <div class="bubble" aria-hidden="true">
+              <span class="bubble-dot"></span>
+              <code>line 4: trailing space</code>
+            </div>
+            <img class="mascot" src="./assets/mascot.jpg" alt="Linty, a fuzzy teal creature wearing an orange cap and holding a magnifying glass" width="900" height="900">
+            <div class="peek-card" aria-hidden="true">
+              <div class="peek-head">
+                <span>lint_patch</span>
+                <span class="peek-badge">1 issue</span>
+              </div>
+              <p><span class="peek-line">4</span> <span class="peek-rule">trailing_whitespace</span></p>
+            </div>
+          </div>
+          <p class="mascot-caption">Say hi to Linty, our resident lint spotter.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="actions">
+      <div class="wrap">
+        <div class="section-heading">
+          <p class="kicker">What it does</p>
+          <h2>Three small jobs, done well.</h2>
+          <p class="lede">No full-project scans. No giant file dumps. Each tool answers one question with just enough detail for an agent to act.</p>
+        </div>
+
+        <div class="action-grid">
+          <article class="action-card">
+            <div class="action-top">
+              <span class="action-icon icon-search" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10.5" cy="10.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <code>search_symbols</code>
+            </div>
+            <h3>Find one symbol, not the whole file.</h3>
+            <p>Ask for a function by name and set a size limit. Get the path, line range, and a short block of code.</p>
+            <div class="mini-terminal">
+              <p><span class="prompt">$</span> agent-lint search lint_lines core.blood --max-lines 5</p>
+              <p class="out">core.blood:240-242 <span class="dim">truncated</span></p>
+            </div>
+          </article>
+
+          <article class="action-card">
+            <div class="action-top">
+              <span class="action-icon icon-lint" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22"><path d="m4 12.5 5 5L20 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <code>lint_patch</code>
+            </div>
+            <h3>Check only the lines that changed.</h3>
+            <p>Pass specific line numbers, or leave them out and agent-lint reads staged and unstaged changes from Git. Old warnings stay out of the way.</p>
+            <div class="mini-terminal">
+              <p><span class="prompt">$</span> agent-lint lint core_tests.blood --lines 2</p>
+              <p class="out">line 2: trailing_whitespace <span class="dim">0 errors elsewhere</span></p>
+            </div>
+          </article>
+
+          <article class="action-card">
+            <div class="action-top">
+              <span class="action-icon icon-format" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 7h10M4 12h16M4 17h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 5v4M16 7h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              </span>
+              <code>format_diff</code>
+            </div>
+            <h3>Preview cleanups before they land.</h3>
+            <p>Format TOML with comments intact. You get a before-and-after preview and a small diff. Nothing touches disk unless you pass <code>apply: true</code>.</p>
+            <div class="mini-terminal">
+              <p><span class="prompt">$</span> agent-lint format settings.toml</p>
+              <p class="out">preview only <span class="dim">2 lines would change</span></p>
+            </div>
+          </article>
+        </div>
+
+        <p class="rules-line">
+          <span>Lint rules</span>
+          <code>trailing_whitespace</code>
+          <code>tab_indent</code>
+          <code>todo_marker</code>
+          <code>long_line</code>
+          <em>more than 120 characters</em>
+        </p>
+      </div>
+    </section>
+
+    <section class="install-section" id="install">
+      <div class="wrap">
+        <div class="install-panel">
+          <div class="install-main">
+            <p class="kicker kicker-light">Install</p>
+            <h2>One command. Two binaries.</h2>
+            <p>Installs <code>agent-lint</code> and <code>agent-lint-mcp</code> into <code>~/.local/bin</code>. The script picks the right build for your platform and verifies its SHA-256 checksum first.</p>
+
+            <div class="code-block">
+              <div class="code-head">
+                <span>Terminal</span>
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+              </div>
+              <pre><code>curl -fsSL https://raw.githubusercontent.com/Rajkoli145/agent-lint/main/install.sh | sh</code></pre>
+            </div>
+
+            <p class="install-hint">Pick another folder with <code>AGENT_LINT_INSTALL_DIR="$HOME/bin"</code>, or pin a version with <code>--version 0.1.0</code>.</p>
+
+            <div class="code-block code-block-secondary">
+              <div class="code-head">
+                <span>Try it</span>
+                <button class="copy-btn" type="button" data-copy>Copy</button>
+              </div>
+              <pre><code>agent-lint search lint_lines core.blood --max-lines 5 --json</code></pre>
+            </div>
+
+            <p class="platform-line">Supported builds: macOS 15+ arm64, Linux x86_64, Linux arm64. No Blood or Node needed to run.</p>
+          </div>
+
+          <div class="install-side">
+            <div class="alt-install">
+              <h3>Download a release</h3>
+              <p>Prefer a file? Grab the archive for your platform from the latest GitHub release. Each archive holds both binaries.</p>
+              <a class="text-link" href="https://github.com/Rajkoli145/agent-lint/releases/latest">Open the latest release
+                <svg viewBox="0 0 16 16" aria-hidden="true" width="13" height="13"><path d="M4 12 12 4M6 4h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </a>
+            </div>
+
+            <div class="alt-install">
+              <h3>npm and npx</h3>
+              <p>The npm wrapper lives in <code>npm/</code> and downloads the matching release on first run. Publish the package once with <code>npm publish</code> to make this work:</p>
+              <pre class="snippet">npx agent-lint --help</pre>
+            </div>
+
+            <div class="alt-install">
+              <h3>Build from source</h3>
+              <p>Needs Blood 0.0.30 and Clang 16+. Clone the repo, then run:</p>
+              <pre class="snippet">blood build agent_lint.main -o agent-lint
+blood build agent_lint.mcp_server.main -o agent-lint-mcp</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="wrap">
+        <div class="section-heading">
+          <p class="kicker">How it works</p>
+          <h2>A narrow path between your agent and your files.</h2>
+          <p class="lede">The CLI and the MCP server share one pure core. The core gets text and data in, and gives small structured answers out.</p>
+        </div>
+
+        <ol class="steps">
+          <li class="step">
+            <p class="step-label">Step 1</p>
+            <h3>Your agent asks</h3>
+            <p>A terminal command or an MCP tool call names one file and one job. No project-wide crawl, no extra context to load.</p>
+          </li>
+          <li class="step">
+            <p class="step-label">Step 2</p>
+            <h3>Core reads only what it needs</h3>
+            <p><code>core.blood</code> is pure. It handles symbol extraction, line linting, and formatting in memory. For <code>lint_patch</code>, <code>git_lines.blood</code> asks local Git for the changed line numbers when you omit <code>lines</code>.</p>
+          </li>
+          <li class="step">
+            <p class="step-label">Step 3</p>
+            <h3>Your agent gets a short answer</h3>
+            <p>A capped code block, a list of line numbers and rule names, or a before-and-after preview. Only <code>format_diff</code> with <code>apply: true</code> writes to disk.</p>
+          </li>
+        </ol>
+
+        <div class="flow" role="img" aria-label="CLI and MCP server call the shared core, git lines feed lint_patch, and the core returns a short reply">
+          <div class="flow-stack">
+            <span class="flow-box">CLI main.blood</span>
+            <span class="flow-box">MCP mcp_server.blood</span>
+          </div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <div class="flow-stack">
+            <span class="flow-box flow-box-core">core.blood</span>
+            <span class="flow-box flow-box-small">git_lines.blood for lint_patch</span>
+          </div>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <span class="flow-box">short reply</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section mcp" id="mcp">
+      <div class="wrap mcp-grid">
+        <div>
+          <p class="kicker">MCP server</p>
+          <h2>Drop it into your agent.</h2>
+          <p class="lede">Any MCP client can start the server over stdin and stdout. It exposes the same three tools as the CLI, with the same behavior and JSON results.</p>
+          <ul class="mcp-points">
+            <li><strong>Local only.</strong> Talks over standard input and output. It opens no network port.</li>
+            <li><strong>Structured replies.</strong> Tool results are JSON that an agent can read directly.</li>
+            <li><strong>Clear errors.</strong> Missing files, bad arguments, and non-Git folders return a tool error with a reason.</li>
+          </ul>
+        </div>
+
+        <div class="config-card">
+          <div class="code-head">
+            <span>MCP client config</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code>{
+  "mcpServers": {
+    "agent-lint": {
+      "command": "/full/path/to/agent-lint-mcp"
+    }
+  }
+}</code></pre>
+          <p class="config-note">Or point <code>command</code> at <code>agent-lint</code> and use <code>"args": ["mcp"]</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="open-source" id="open-source">
+      <div class="wrap oss-grid">
+        <div>
+          <p class="kicker kicker-ink">Open source</p>
+          <h2>Built in the open, made to be forked.</h2>
+          <p>agent-lint is released under the MIT license. Bug reports, new lint rules, language support, editor integrations, docs, and website fixes are all welcome.</p>
+          <div class="oss-actions">
+            <a class="btn btn-ink" href="https://github.com/Rajkoli145/agent-lint/blob/main/CONTRIBUTING.md">Read the contributing guide</a>
+            <a class="btn btn-outline-ink" href="https://github.com/Rajkoli145/agent-lint/issues">Open an issue</a>
+          </div>
+        </div>
+        <ul class="oss-list">
+          <li><span>License</span><a href="https://github.com/Rajkoli145/agent-lint/blob/main/LICENSE">MIT, 2027</a></li>
+          <li><span>Contributing</span><a href="https://github.com/Rajkoli145/agent-lint/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a></li>
+          <li><span>Code of conduct</span><a href="https://github.com/Rajkoli145/agent-lint/blob/main/CODE_OF_CONDUCT.md">Contributor Covenant 2.1</a></li>
+          <li><span>Source code</span><a href="https://github.com/Rajkoli145/agent-lint">github.com/Rajkoli145/agent-lint</a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img class="brand-mark" src="./assets/mascot.jpg" alt="" width="36" height="36">
+        <span>agent-lint</span>
+      </div>
+      <p>Version 0.1.0. MIT licensed. Built with <a href="https://blood-lang.org">Blood</a> and one fuzzy mascot named Linty.</p>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="#install">Install</a>
+        <a href="#mcp">MCP</a>
+        <a href="https://github.com/Rajkoli145/agent-lint/releases">Releases</a>
+        <a href="https://github.com/Rajkoli145/agent-lint/blob/main/LICENSE">License</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="./script.js" defer></script>
+</body>
+</html>

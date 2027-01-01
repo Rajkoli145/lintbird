@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a wrong result, a crash, or a broken install.
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting a problem. Small reproduction files help a lot.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the command or MCP tool call, the expected result, and the actual result.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: A small code snippet or file that shows the issue is enough.
+      placeholder: |
+        1. Run `agent-lint lint sample.toml --lines 1`
+        2. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: agent-lint version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Install script
+        - GitHub release archive
+        - Built from source
+        - npm / npx
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and CPU type
+      placeholder: "macOS 15 arm64, Ubuntu 24.04 x86_64, ..."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or JSON output
+      description: Paste output with secrets removed.
+      render: shell
+    validations:
+      required: false
