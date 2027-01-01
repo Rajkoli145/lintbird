@@ -19,6 +19,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Rajkoli145/lintbird.git"
+    "url": "git+https://github.com/Rajkoli145/lintbird.git"
   }
 }
