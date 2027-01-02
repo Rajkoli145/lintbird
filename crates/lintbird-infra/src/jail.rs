@@ -73,6 +73,100 @@ impl WorkspaceJail {
             .unwrap_or(false)
     }
 
+    pub fn exists(&self, rel: &Path) -> bool {
+        self.root_dir.exists(rel)
+    }
+
+    /// Resolve a potentially non-existent file path inside `root_canon` by
+    /// canonicalizing its parent directory and verifying the leaf name.
+    pub fn resolve_new_rel(&self, target: &Path) -> Result<PathBuf, InfraError> {
+        if self.exists(target)
+            || target
+                .file_name()
+                .is_none()
+        {
+            return self.resolve_rel(target);
+        }
+        let joined = if target.is_absolute() {
+            target.to_path_buf()
+        } else {
+            self.root_canon.join(target)
+        };
+        let parent = joined.parent().ok_or_else(|| InfraError::PathEscape {
+            root: self.root_canon.display().to_string(),
+            path: target.display().to_string(),
+        })?;
+        let leaf = joined
+            .file_name()
+            .ok_or_else(|| InfraError::Io {
+                path: target.display().to_string(),
+                detail: "invalid file name".to_string(),
+            })?;
+        if leaf == "." || leaf == ".." {
+            return Err(InfraError::PathEscape {
+                root: self.root_canon.display().to_string(),
+                path: target.display().to_string(),
+            });
+        }
+        let parent_canon = parent.canonicalize().map_err(|e| InfraError::Io {
+            path: target.display().to_string(),
+            detail: e.to_string(),
+        })?;
+        let parent_rel = parent_canon
+            .strip_prefix(&self.root_canon)
+            .map_err(|_| InfraError::PathEscape {
+                root: self.root_canon.display().to_string(),
+                path: target.display().to_string(),
+            })?;
+        let rel = if parent_rel.as_os_str().is_empty() {
+            PathBuf::from(leaf)
+        } else {
+            parent_rel.join(leaf)
+        };
+        // Reject dangling symlink pointing outside root
+        if let Ok(meta) = self.root_dir.symlink_metadata(&rel)
+            && meta.is_symlink()
+        {
+            return self.resolve_rel(target);
+        }
+        Ok(rel)
+    }
+
+    pub fn ensure_dir(&self, rel: &Path) -> Result<(), InfraError> {
+        if rel.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
+            return Err(InfraError::PathEscape {
+                root: self.root_canon.display().to_string(),
+                path: rel.display().to_string(),
+            });
+        }
+        self.root_dir.create_dir_all(rel).map_err(|e| InfraError::Io {
+            path: rel.display().to_string(),
+            detail: e.to_string(),
+        })
+    }
+
+    #[cfg(unix)]
+    pub fn set_executable(&self, rel: &Path) -> Result<(), InfraError> {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = cap_std::fs::Permissions::from_std(std::fs::Permissions::from_mode(0o755));
+        self.root_dir
+            .set_permissions(rel, perms)
+            .map_err(|e| InfraError::Io {
+                path: rel.display().to_string(),
+                detail: e.to_string(),
+            })
+    }
+
+    #[cfg(not(unix))]
+    pub fn set_executable(&self, _rel: &Path) -> Result<(), InfraError> {
+        Ok(())
+    }
+
     /// Read a UTF-8 text file through the `cap-std` directory handle, enforcing
     /// the 4 MiB size cap and NUL-byte binary rejection before allocating.
     pub fn read_text(&self, rel: &Path, display: &str) -> Result<String, InfraError> {

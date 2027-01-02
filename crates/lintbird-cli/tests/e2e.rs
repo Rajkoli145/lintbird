@@ -467,3 +467,61 @@ pub fn helper(v: u64) -> u64 {
     let mr5: serde_json::Value = serde_json::from_str(mlines[4]).unwrap();
     assert_eq!(mr5["result"]["structuredContent"]["count"], 3);
 }
+
+#[test]
+fn lintbird_init_configures_mcp_cursor_and_precommit_hook() {
+    let dir = tempfile::tempdir().unwrap();
+    run_git(dir.path(), &["init"]);
+
+    // Existing MCP config must be preserved.
+    let existing = r#"{"mcpServers":{"other":{"command":"echo"}}}"#;
+    std::fs::write(dir.path().join(".mcp.json"), existing).unwrap();
+
+    // Dry-run leaves .cursor/mcp.json and hook untouched and preserves .mcp.json.
+    let dry = std::process::Command::new(lintbird_bin())
+        .args(["--root"])
+        .arg(dir.path())
+        .args(["init", "--client", "all", "--hook", "--dry-run", "--json"])
+        .output()
+        .unwrap();
+    assert!(dry.status.success(), "dry-run failed: {dry:?}");
+    assert!(!dir.path().join(".cursor/mcp.json").exists());
+    assert!(!dir.path().join(".git/hooks/pre-commit").exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".mcp.json")).unwrap(),
+        existing
+    );
+
+    // Real init writes .mcp.json, .cursor/mcp.json, and executable pre-commit hook.
+    let out = std::process::Command::new(lintbird_bin())
+        .args(["--root"])
+        .arg(dir.path())
+        .args(["init", "--client", "all", "--hook", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "init failed: {out:?}");
+
+    for rel in [".mcp.json", ".cursor/mcp.json"] {
+        let content = std::fs::read_to_string(dir.path().join(rel)).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&content).unwrap();
+        let lb = &v["mcpServers"]["lintbird"];
+        assert!(lb["command"].as_str().unwrap().contains("lintbird-mcp"));
+        assert_eq!(lb["args"][0], "--root");
+    }
+
+    let mcp_v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join(".mcp.json")).unwrap())
+            .unwrap();
+    assert_eq!(mcp_v["mcpServers"]["other"]["command"], "echo");
+
+    let hook_path = dir.path().join(".git/hooks/pre-commit");
+    assert!(hook_path.exists());
+    let hook_text = std::fs::read_to_string(&hook_path).unwrap();
+    assert!(hook_text.contains("\" hook\n"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&hook_path).unwrap().permissions().mode();
+        assert_ne!(mode & 0o111, 0, "pre-commit hook must be executable");
+    }
+}

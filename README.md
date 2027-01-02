@@ -29,11 +29,24 @@ Built as a **hybrid Rust + Blood** native binary: **Rust** owns the security san
 
 ### One-line script (recommended)
 
+Install `lintbird` + `lintbird-mcp` and configure your current project's `.mcp.json` in one command:
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Rajkoli145/lintbird/main/install.sh | sh -s -- --init
 ```
 
-The script picks the right build for your platform, checks its SHA-256 against `SHA256SUMS.txt`, and installs `lintbird` and `lintbird-mcp` into `~/.local/bin`.
+From a local clone (builds release binaries if needed, installs into `~/.local/bin`, and configures `.mcp.json` in the current directory):
+
+```sh
+sh /path/to/lintbird/install.sh --local --init
+```
+
+Or install binaries globally once, then initialize any project with:
+
+```sh
+lintbird init              # writes .mcp.json (preserves existing servers)
+lintbird init --client all --hook   # also writes .cursor/mcp.json + .git/hooks/pre-commit
+```
 
 Options:
 
@@ -42,7 +55,7 @@ Options:
 LINTBIRD_INSTALL_DIR="$HOME/bin" sh install.sh
 
 # Pin a version or pass flags
-sh install.sh --version 0.2.0 --dir "$HOME/.local/bin"
+sh install.sh --version 0.3.0 --dir "$HOME/.local/bin" --init --client all --hook
 ```
 
 ### GitHub release archive

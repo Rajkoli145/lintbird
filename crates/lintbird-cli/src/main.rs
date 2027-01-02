@@ -40,8 +40,17 @@ enum LintOutput {
     Sarif,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+enum InitClient {
+    Mcp,
+    Cursor,
+    All,
+}
+
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Configure MCP (and optional pre-commit hook) for the current project
+    Init(InitCmd),
     /// Find symbol definitions in a file or directory
     Search(SearchCmd),
     /// Show a file's symbol skeleton (signatures + line ranges, no bodies)
@@ -67,6 +76,21 @@ enum Commands {
     Changed(ChangedCmd),
     /// Run the MCP stdio server
     Mcp,
+}
+
+#[derive(Debug, Args)]
+struct InitCmd {
+    /// Which MCP config file(s) to write: mcp (.mcp.json), cursor (.cursor/mcp.json), or all
+    #[arg(long, value_enum, default_value_t = InitClient::Mcp)]
+    client: InitClient,
+    /// Also install .git/hooks/pre-commit when inside a Git repository
+    #[arg(long)]
+    hook: bool,
+    /// Preview config changes without writing files
+    #[arg(long)]
+    dry_run: bool,
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -231,6 +255,146 @@ struct RepoLintJson<'a> {
     warnings: &'a [String],
     files: &'a [lintbird_app::FileLintReport],
     fixes: &'a [lintbird_app::FileFixReport],
+}
+
+fn resolve_mcp_command() -> String {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join("lintbird-mcp");
+        if sibling.exists() {
+            return sibling.display().to_string();
+        }
+    }
+    "lintbird-mcp".to_string()
+}
+
+fn upsert_mcp_json(
+    jail: &WorkspaceJail,
+    rel_str: &str,
+    mcp_cmd: &str,
+    root_str: &str,
+    dry_run: bool,
+) -> Result<serde_json::Value, String> {
+    let rel_path = Path::new(rel_str);
+    if let Some(parent) = rel_path.parent()
+        && !parent.as_os_str().is_empty()
+        && !dry_run
+    {
+        jail.ensure_dir(parent).map_err(|e| e.to_string())?;
+    }
+
+    let existing_rel = jail.resolve_new_rel(rel_path).map_err(|e| e.to_string());
+    let mut doc = if jail.exists(rel_path) {
+        let rel = jail.resolve_rel(rel_path).map_err(|e| e.to_string())?;
+        let text = jail.read_text(&rel, rel_str).map_err(|e| e.to_string())?;
+        serde_json::from_str::<serde_json::Value>(&text)
+            .map_err(|e| format!("invalid JSON in {rel_str}: {e}"))?
+    } else {
+        json!({})
+    };
+
+    let obj = doc
+        .as_object_mut()
+        .ok_or_else(|| format!("{rel_str} must contain a JSON object"))?;
+    let servers = obj
+        .entry("mcpServers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| format!("mcpServers in {rel_str} must be a JSON object"))?;
+
+    servers.insert(
+        "lintbird".to_string(),
+        json!({
+            "command": mcp_cmd,
+            "args": ["--root", root_str]
+        }),
+    );
+
+    if !dry_run {
+        let rel = existing_rel?;
+        let formatted = serde_json::to_string_pretty(&doc).expect("json") + "\n";
+        jail.write_text_atomic(&rel, &formatted, rel_str)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(doc)
+}
+
+fn run_init(jail: &WorkspaceJail, cmd: InitCmd) -> ExitCode {
+    let mcp_cmd = resolve_mcp_command();
+    let root_str = jail.root_canon().display().to_string();
+    let targets: &[&str] = match cmd.client {
+        InitClient::Mcp => &[".mcp.json"],
+        InitClient::Cursor => &[".cursor/mcp.json"],
+        InitClient::All => &[".mcp.json", ".cursor/mcp.json"],
+    };
+
+    let mut written_files = Vec::new();
+    let mut last_doc = json!({});
+    for t in targets {
+        match upsert_mcp_json(jail, t, &mcp_cmd, &root_str, cmd.dry_run) {
+            Ok(doc) => {
+                written_files.push((*t).to_string());
+                last_doc = doc;
+            }
+            Err(msg) => {
+                println!("error: {msg}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+
+    let mut hook_installed = false;
+    if cmd.hook && jail.is_dir(Path::new(".git")) {
+        let lintbird_exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "lintbird".to_string());
+        let hook_body = format!("#!/bin/sh\nset -e\nexec \"{lintbird_exe}\" hook\n");
+        if !cmd.dry_run {
+            if let Err(e) = jail.ensure_dir(Path::new(".git/hooks")) {
+                println!("error: {e}");
+                return ExitCode::from(2);
+            }
+            let hook_rel = Path::new(".git/hooks/pre-commit");
+            if let Err(e) = jail.write_text_atomic(hook_rel, &hook_body, ".git/hooks/pre-commit") {
+                println!("error: {e}");
+                return ExitCode::from(2);
+            }
+            if let Err(e) = jail.set_executable(hook_rel) {
+                println!("error: {e}");
+                return ExitCode::from(2);
+            }
+        }
+        hook_installed = true;
+    }
+
+    if cmd.json {
+        println!(
+            "{}",
+            serde_json::to_string(&json!({
+                "root": root_str,
+                "command": mcp_cmd,
+                "files": written_files,
+                "hook_installed": hook_installed,
+                "dry_run": cmd.dry_run,
+                "config": last_doc
+            }))
+            .expect("json")
+        );
+    } else {
+        let verb = if cmd.dry_run { "would write" } else { "configured" };
+        for f in &written_files {
+            println!("{verb} {f} (command: {mcp_cmd} --root {root_str})");
+        }
+        if cmd.hook {
+            if hook_installed {
+                println!("{verb} .git/hooks/pre-commit");
+            } else {
+                println!("skipped --hook (no .git directory in {root_str})");
+            }
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 fn open_jail(root: &Path) -> Result<WorkspaceJail, ExitCode> {
@@ -786,6 +950,7 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
     match cli.command {
+        Commands::Init(c) => run_init(&jail, c),
         Commands::Search(c) => run_search(&jail, c),
         Commands::Outline(c) => run_outline(&jail, c),
         Commands::Refs(c) => run_refs(&jail, c),
