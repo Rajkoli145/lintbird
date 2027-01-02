@@ -1,0 +1,1521 @@
+namespace lintbird_core.core
+
+// Core logic for lintbird. These functions are pure: they take text and
+// return results. They do not read or write files or spawn processes.
+
+@derive(std.Json)
+pub struct SymbolMatch {
+    pub path: str,
+    pub kind: str,
+    pub name: str,
+    pub signature: str,
+    pub start_line: u64,
+    pub end_line: u64,
+    pub truncated: bool,
+    pub text: str,
+}
+
+@derive(std.Json)
+pub struct OutlineSymbol {
+    pub kind: str,
+    pub name: str,
+    pub signature: str,
+    pub start_line: u64,
+    pub end_line: u64,
+}
+
+@derive(std.Json)
+pub struct ChangedSymbol {
+    pub path: str,
+    pub kind: str,
+    pub name: str,
+    pub signature: str,
+    pub start_line: u64,
+    pub end_line: u64,
+    pub changed_lines: Vec<u64>,
+    pub truncated: bool,
+    pub text: str,
+}
+
+pub struct SearchOptions {
+    pub max_lines: u64 = 60,
+    pub max_results: u64 = 20,
+    pub kind: Option<str> = .None,
+    pub exact: bool = false,
+    pub fuzzy: bool = true,
+}
+
+@derive(std.Json)
+pub struct LintIssue {
+    pub line: u64,
+    pub rule: str,
+    pub severity: str,
+    pub message: str,
+}
+
+pub struct LintConfig {
+    pub max_line_length: u64 = 120,
+    pub disabled_rules: Vec<str> = Vec.new<str>(),
+    pub only_rules: Vec<str> = Vec.new<str>(),
+    pub ignore_paths: Vec<str> = Vec.new<str>(),
+    pub severities: Map<str, str> = Map.new<str, str>(),
+}
+
+@derive(std.Json)
+pub struct FormatPreview {
+    pub format: str,
+    pub changed: bool,
+    pub comments_preserved: bool,
+    pub warnings: Vec<str>,
+    pub before: str,
+    pub after: str,
+    pub diff: str,
+}
+
+pub enum FormatError {
+    Unsupported { format: str },
+    Invalid { format: str, detail: str },
+}
+
+struct DefInfo {
+    kind: str,
+    name: str,
+    signature: str,
+}
+
+struct RankedMatch {
+    score: i64,
+    item: SymbolMatch,
+}
+
+@derive(std.Json)
+pub struct ScoredSymbol {
+    pub score: i64,
+    pub item: SymbolMatch,
+}
+
+@derive(Copy)
+struct ScanState {
+    in_block_comment: bool,
+    triple_quote: u8,
+    backtick: bool,
+}
+
+@derive(Copy)
+struct LangSyntax {
+    hash_cmt: bool,
+    block_cmt: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Text & line helpers
+// ---------------------------------------------------------------------------
+
+fn strip_cr(line: str) -> str {
+    let n = line.len()
+    if n > 0 && line.byte(n - 1) == 13 {
+        return line[0..(n - 1)].clone()
+    }
+    line.clone()
+}
+
+/// Split `source` into lines with any trailing `\r` removed.
+pub fn clean_lines(source: str) -> Vec<str> {
+    let raw = source.lines()
+    let out = Vec.with_capacity<str>(raw.len())
+    for line in raw {
+        out.push(strip_cr(line))
+    }
+    out
+}
+
+fn char_count(s: str) -> u64 {
+    let count: u64 = 0
+    for _c in s.chars() {
+        count += 1
+    }
+    count
+}
+
+fn ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch >= 65 && ch <= 90 {
+            b.push_byte(ch + 32)
+        } else {
+            b.push_byte(ch)
+        }
+    }
+    b.to_str() catch {
+        std.Malformed { .. } => s.clone(),
+    }
+}
+
+fn path_ext(path: str) -> str {
+    let n = path.len()
+    let dot = loop (i: u64 = n) {
+        if i == 0 { break n }
+        let ch = path.byte(i - 1)
+        if ch == 47 || ch == 92 { break n }
+        if ch == 46 { break i - 1 }
+        continue(i - 1)
+    }
+    if dot >= n { return "" }
+    ascii_lower(path[(dot + 1)..n].clone())
+}
+
+fn uses_hash_comments(path: str) -> bool {
+    match path_ext(path) {
+        "py" | "pyi" | "sh" | "bash" | "zsh" | "fish" | "rb" | "toml"
+        | "yaml" | "yml" | "r" | "pl" | "pm" | "tf" | "hcl" | "nix" => true,
+        _ => false,
+    }
+}
+
+fn supports_c_block_comments(path: str) -> bool {
+    match path_ext(path) {
+        "py" | "pyi" | "sh" | "bash" | "zsh" | "yaml" | "yml" | "toml" => false,
+        _ => true,
+    }
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95
+}
+
+// ---------------------------------------------------------------------------
+// search_symbols
+// ---------------------------------------------------------------------------
+
+/// Find definitions of `query` in `source` using default options.
+priv fn search_symbols(
+    path: str,
+    source: str,
+    query: str,
+    max_lines: u64,
+    max_results: u64,
+) -> Vec<SymbolMatch> {
+    let opts = SearchOptions {
+        max_lines: if max_lines == 0 { 60 } else { max_lines },
+        max_results: if max_results == 0 { 20 } else { max_results },
+        kind: .None,
+        exact: false,
+        fuzzy: true,
+    }
+    search_symbols_with(path, source, query, opts)
+}
+
+/// Extract every detected symbol definition in `source` without filtering.
+pub fn extract_symbols(path: str, source: str, max_lines: u64 = 0) -> Vec<SymbolMatch> {
+    let line_limit = if max_lines == 0 { 10_000 } else { max_lines }
+    let lines = clean_lines(source)
+    let total = lines.len()
+    let syntax = LangSyntax {
+        hash_cmt: uses_hash_comments(path),
+        block_cmt: supports_c_block_comments(path),
+    }
+    let st = ScanState { in_block_comment: false, triple_quote: 0u8, backtick: false }
+    let out = Vec.new<SymbolMatch>()
+
+    for i in 0..total {
+        let line = lines[i]
+        let active_multiline = st.in_block_comment || st.triple_quote != 0u8 || st.backtick
+        advance_scan_state(line, mut st, syntax)
+        if active_multiline { continue }
+
+        if def_info(line, path) is .Some(info) {
+            let natural_end = if uses_indent(line) {
+                indent_end(lines.view_of(), i)
+            } else {
+                brace_end(lines.view_of(), i, syntax)
+            }
+            let span = natural_end - i + 1
+            let end = if span > line_limit { i + line_limit - 1 } else { natural_end }
+            let truncated = span > line_limit
+            let body = Vec.new<str>()
+            for j in i..=end {
+                body.push(lines[j].clone())
+            }
+            out.push(SymbolMatch {
+                path: path.clone(),
+                kind: info.kind,
+                name: info.name,
+                signature: info.signature,
+                start_line: i + 1,
+                end_line: end + 1,
+                truncated,
+                text: std.text.join(body, "\n"),
+            })
+        }
+    }
+    out
+}
+
+/// Find definitions matching `query` with configurable options and return
+/// scored matches sorted by relevance.
+pub fn search_symbols_scored(
+    path: str,
+    source: str,
+    query: str,
+    opts: SearchOptions,
+) -> Vec<ScoredSymbol> {
+    let line_limit = if opts.max_lines == 0 { 60 } else { opts.max_lines }
+    let all = extract_symbols(path, source, line_limit)
+    let ranked = Vec.new<ScoredSymbol>()
+    let matcher = fuzzy.Matcher.new(.Smart)
+
+    for sym in move all {
+        if opts.kind is .Some(want_kind) {
+            if ascii_lower(sym.kind) != ascii_lower(want_kind) { continue }
+        }
+        let sc = score_symbol(sym.name, query, opts, mut matcher)
+        if sc is .Some(score) {
+            ranked.push(ScoredSymbol { score, item: move sym })
+        }
+    }
+    ranked.sort_by { a, b =>
+        if a.score != b.score {
+            if b.score < a.score { std.Ordering.Less } else { std.Ordering.Greater }
+        } else if a.item.start_line < b.item.start_line {
+            std.Ordering.Less
+        } else if a.item.start_line > b.item.start_line {
+            std.Ordering.Greater
+        } else {
+            std.Ordering.Equal
+        }
+    }
+    ranked
+}
+
+/// Find definitions matching `query` with configurable options and ranking.
+priv fn search_symbols_with(
+    path: str,
+    source: str,
+    query: str,
+    opts: SearchOptions,
+) -> Vec<SymbolMatch> {
+    let result_limit = if opts.max_results == 0 { 20 } else { opts.max_results }
+    let ranked = search_symbols_scored(path, source, query, opts)
+    let out = Vec.new<SymbolMatch>()
+    for r in move ranked {
+        if out.len() >= result_limit { break }
+        out.push(move r.item)
+    }
+    out
+}
+
+/// Return a lightweight skeleton outline (signatures and line spans, no bodies).
+pub fn file_outline(path: str, source: str, kind: Option<str> = .None) -> Vec<OutlineSymbol> {
+    let syms = extract_symbols(path, source, 0)
+    let out = Vec.new<OutlineSymbol>()
+    for sym in move syms {
+        if kind is .Some(want_kind) {
+            if ascii_lower(sym.kind) != ascii_lower(want_kind) { continue }
+        }
+        out.push(OutlineSymbol {
+            kind: sym.kind,
+            name: sym.name,
+            signature: sym.signature,
+            start_line: sym.start_line,
+            end_line: sym.end_line,
+        })
+    }
+    out
+}
+
+/// Return symbols in `source` whose full line span intersects any 1-based line
+/// number in `changed`.
+pub fn changed_symbols_in_source(
+    path: str,
+    source: str,
+    changed: [u64],
+    max_lines: u64 = 60,
+) -> Vec<ChangedSymbol> {
+    if changed.len() == 0 { return Vec.new<ChangedSymbol>() }
+    let limit = if max_lines == 0 { 60 } else { max_lines }
+    let syms = extract_symbols(path, source, 0)
+    let out = Vec.new<ChangedSymbol>()
+    for sym in move syms {
+        let hits = Vec.new<u64>()
+        for ln in changed {
+            if ln >= sym.start_line && ln <= sym.end_line {
+                hits.push(ln)
+            }
+        }
+        if hits.len() > 0 {
+            let span = sym.end_line - sym.start_line + 1
+            let truncated = span > limit
+            let end_line = if truncated { sym.start_line + limit - 1 } else { sym.end_line }
+            let text = if truncated {
+                let rows = sym.text.lines()
+                let kept = Vec.with_capacity<str>(limit)
+                for k in 0..limit {
+                    if k < rows.len() { kept.push(rows[k].clone()) }
+                }
+                std.text.join(kept, "\n")
+            } else {
+                sym.text
+            }
+            out.push(ChangedSymbol {
+                path: sym.path,
+                kind: sym.kind,
+                name: sym.name,
+                signature: sym.signature,
+                start_line: sym.start_line,
+                end_line,
+                changed_lines: hits,
+                truncated,
+                text,
+            })
+        }
+    }
+    out
+}
+
+fn score_symbol(
+    full: str,
+    query: str,
+    opts: SearchOptions,
+    mut matcher: fuzzy.Matcher,
+) -> Option<i64> {
+    if query.is_empty() { return .Some(1) }
+    let parts = full.split(".")
+    let last = parts[parts.len() - 1]
+    if full == query || last == query {
+        return .Some(1_000_000)
+    }
+    if opts.exact {
+        return .None
+    }
+    let q_low = ascii_lower(query)
+    let f_low = ascii_lower(full)
+    let l_low = ascii_lower(last)
+    if f_low == q_low || l_low == q_low {
+        return .Some(750_000)
+    }
+    if l_low.starts_with(q_low) || f_low.starts_with(q_low) {
+        return .Some(500_000)
+    }
+    if l_low.contains(q_low) || f_low.contains(q_low) {
+        return .Some(250_000)
+    }
+    if opts.fuzzy {
+        let qb = std.bytes.of_str(query)
+        let fb = std.bytes.of_str(full)
+        return matcher.score_only(qb.view_of(), fb.view_of())
+    }
+    .None
+}
+
+fn advance_scan_state(line: str, mut st: ScanState, syntax: LangSyntax) {
+    let n = line.len()
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    while i < n {
+        let b = line.byte(i)
+        if st.in_block_comment {
+            if b == 42 && i + 1 < n && line.byte(i + 1) == 47 {
+                st.in_block_comment = false
+                i += 2
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if st.triple_quote != 0u8 {
+            if b == 92 {
+                i += 2
+                continue
+            }
+            if b == st.triple_quote && i + 2 < n && line.byte(i + 1) == st.triple_quote && line.byte(i + 2) == st.triple_quote {
+                st.triple_quote = 0u8
+                i += 3
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if st.backtick {
+            if b == 92 {
+                i += 2
+                continue
+            }
+            if b == 96 {
+                st.backtick = false
+            }
+            i += 1
+            continue
+        }
+        if quote != 0u8 {
+            if b == 92 {
+                i += 2
+                continue
+            }
+            if b == quote {
+                quote = 0u8
+            }
+            i += 1
+            continue
+        }
+        if syntax.hash_cmt && b == 35 { break }
+        if syntax.block_cmt && b == 47 && i + 1 < n && line.byte(i + 1) == 47 { break }
+        if syntax.block_cmt && b == 47 && i + 1 < n && line.byte(i + 1) == 42 {
+            st.in_block_comment = true
+            i += 2
+            continue
+        }
+        if (b == 34 || b == 39) && i + 2 < n && line.byte(i + 1) == b && line.byte(i + 2) == b {
+            st.triple_quote = b
+            i += 3
+            continue
+        }
+        if b == 96 {
+            st.backtick = true
+            i += 1
+            continue
+        }
+        if b == 34 || b == 39 {
+            quote = b
+            i += 1
+            continue
+        }
+        i += 1
+    }
+}
+
+fn is_modifier(word: str) -> bool {
+    match word {
+        "pub" | "priv" | "public" | "private" | "protected" | "export" | "async"
+        | "static" | "final" | "abstract" | "unsafe" | "extern" | "inline"
+        | "default" | "override" | "open" | "sealed" | "declare" => true,
+        _ => false,
+    }
+}
+
+fn def_kind_for(word: str) -> Option<str> {
+    match word {
+        "fn" | "func" | "function" | "def" => .Some("fn"),
+        "struct" | "record" => .Some("struct"),
+        "enum" => .Some("enum"),
+        "trait" => .Some("trait"),
+        "impl" => .Some("impl"),
+        "interface" | "protocol" => .Some("interface"),
+        "class" => .Some("class"),
+        "type" | "typedef" => .Some("type"),
+        "mod" | "namespace" | "module" => .Some("mod"),
+        "macro_rules" => .Some("macro"),
+        _ => .None,
+    }
+}
+
+fn trim_trailing_dots(word: str) -> str {
+    loop (i: u64 = word.len()) {
+        if i == 0 { break "" }
+        if word.byte(i - 1) == 46 { continue(i - 1) }
+        break word[0..i].clone()
+    }
+}
+
+fn read_word(s: str, from: u64) -> (str, u64) {
+    let n = s.len()
+    let end = from
+    while end < n && (is_ident_byte(s.byte(end)) || s.byte(end) == 46) {
+        end += 1
+    }
+    (s[from..end].clone(), end)
+}
+
+fn skip_ws(s: str, from: u64) -> u64 {
+    let n = s.len()
+    let pos = from
+    while pos < n && (s.byte(pos) == 32 || s.byte(pos) == 9) {
+        pos += 1
+    }
+    pos
+}
+
+fn skip_balanced(s: str, from: u64, open_ch: u8, close_ch: u8) -> u64 {
+    let n = s.len()
+    if from >= n || s.byte(from) != open_ch { return from }
+    let depth: i64 = 0
+    let pos = from
+    while pos < n {
+        let b = s.byte(pos)
+        if b == open_ch { depth += 1 }
+        if b == close_ch {
+            depth -= 1
+            if depth <= 0 { return pos + 1 }
+        }
+        pos += 1
+    }
+    pos
+}
+
+fn clean_signature(line: str) -> str {
+    let t = line.trim()
+    if t.ends_with("{") && t.len() > 1 {
+        return t[0..(t.len() - 1)].trim().clone()
+    }
+    t.clone()
+}
+
+fn parse_impl_name(s: str, after_impl: u64) -> Option<str> {
+    let pos = skip_ws(s, after_impl)
+    if pos < s.len() && s.byte(pos) == 60 {
+        pos = skip_balanced(s, pos, 60u8, 62u8)
+        pos = skip_ws(s, pos)
+    }
+    let last: Option<str> = .None
+    let cur = pos
+    let n = s.len()
+    while cur < n {
+        let b = s.byte(cur)
+        if b == 123 || b == 59 { break }
+        if b == 60 {
+            cur = skip_balanced(s, cur, 60u8, 62u8)
+            continue
+        }
+        if is_ident_byte(b) {
+            let (w, next) = read_word(s, cur)
+            let clean = trim_trailing_dots(w)
+            if clean == "where" { break }
+            if clean != "for" && !clean.is_empty() {
+                last = .Some(clean)
+            }
+            cur = next
+        } else {
+            cur += 1
+        }
+    }
+    last
+}
+
+fn def_info(line: str, _path: str) -> Option<DefInfo> {
+    let s = line.trim()
+    let n = s.len()
+    if n == 0 { return .None }
+    // Skip comments, attributes, decorators, and preprocessor lines.
+    let first = s.byte(0)
+    if first == 35 || first == 64 || (first == 47 && n > 1 && (s.byte(1) == 47 || s.byte(1) == 42)) {
+        return .None
+    }
+    let indent = indent_of(line)
+    let pos: u64 = 0
+    while pos < n {
+        pos = skip_ws(s, pos)
+        if pos >= n { return .None }
+        if !is_ident_byte(s.byte(pos)) { return .None }
+        let (word, end) = read_word(s, pos)
+        if word == "const" {
+            let next_pos = skip_ws(s, end)
+            if next_pos < n && is_ident_byte(s.byte(next_pos)) {
+                let (nw, _) = read_word(s, next_pos)
+                if is_modifier(nw) || def_kind_for(nw).is_some() {
+                    pos = end
+                    continue
+                }
+                let name = trim_trailing_dots(nw)
+                if !name.is_empty() {
+                    let kind = if s.contains("=>") || s.contains("= function") { "fn" } else { "const" }
+                    return .Some(DefInfo { kind, name, signature: clean_signature(line) })
+                }
+            }
+            return .None
+        }
+        if (word == "let" || word == "var") && indent == 0 && (s.contains("=>") || s.contains("= function")) {
+            let next_pos = skip_ws(s, end)
+            if next_pos < n && is_ident_byte(s.byte(next_pos)) {
+                let (nw, _) = read_word(s, next_pos)
+                let name = trim_trailing_dots(nw)
+                if !name.is_empty() {
+                    return .Some(DefInfo { kind: "fn", name, signature: clean_signature(line) })
+                }
+            }
+            return .None
+        }
+        if is_modifier(word) {
+            pos = end
+            continue
+        }
+        if def_kind_for(word) is .Some(kind) {
+            if kind == "impl" {
+                let name_opt = parse_impl_name(s, end)
+                if name_opt is .Some(name) {
+                    return .Some(DefInfo { kind, name, signature: clean_signature(line) })
+                }
+                return .None
+            }
+            let cur = skip_ws(s, end)
+            if kind == "macro" && cur < n && s.byte(cur) == 33 {
+                cur = skip_ws(s, cur + 1)
+            }
+            // Handle Go receiver methods: `func (r *Type) Method(...)`
+            if word == "func" && cur < n && s.byte(cur) == 40 {
+                cur = skip_balanced(s, cur, 40u8, 41u8)
+                cur = skip_ws(s, cur)
+            }
+            if cur >= n || !is_ident_byte(s.byte(cur)) { return .None }
+            let (raw_name, _) = read_word(s, cur)
+            let clean = trim_trailing_dots(raw_name)
+            if clean.is_empty() { return .None }
+            return .Some(DefInfo { kind, name: clean, signature: clean_signature(line) })
+        }
+        return .None
+    }
+    .None
+}
+
+/// Return the symbol name on a definition line, or .None when not a definition.
+pub fn def_name(line: str) -> Option<str> {
+    match def_info(line, "file.rs") {
+        .Some(info) => .Some(info.name),
+        .None => .None,
+    }
+}
+
+fn uses_indent(line: str) -> bool {
+    let t = line.trim()
+    t.ends_with(":") && !t.contains("{")
+}
+
+fn indent_of(line: str) -> u64 {
+    let n = line.len()
+    loop (i: u64 = 0) {
+        if i >= n { break i }
+        let b = line.byte(i)
+        if b == 32 || b == 9 { continue(i + 1) }
+        break i
+    }
+}
+
+fn indent_end(lines: [str], start: u64) -> u64 {
+    let base = indent_of(lines[start])
+    let total = lines.len()
+    loop (i: u64 = start + 1, last: u64 = start) {
+        if i >= total { break last }
+        let line = lines[i]
+        if line.trim().is_empty() { continue(i + 1, last) }
+        if indent_of(line) <= base { break last }
+        continue(i + 1, i)
+    }
+}
+
+fn has_open_brace(line: str, syntax: LangSyntax) -> bool {
+    let n = line.len()
+    loop (i: u64 = 0, quote: u8 = 0u8) {
+        if i >= n { break false }
+        let b = line.byte(i)
+        if quote != 0u8 {
+            if b == 92 { continue(i + 2, quote) }
+            if b == quote { continue(i + 1, 0u8) }
+            continue(i + 1, quote)
+        }
+        if b == 34 || b == 39 || b == 96 { continue(i + 1, b) }
+        if syntax.block_cmt && b == 47 && i + 1 < n && line.byte(i + 1) == 47 { break false }
+        if syntax.hash_cmt && b == 35 { break false }
+        if b == 123 { break true }
+        continue(i + 1, 0u8)
+    }
+}
+
+fn brace_delta(line: str, mut st: ScanState, syntax: LangSyntax) -> i64 {
+    let n = line.len()
+    let depth: i64 = 0
+    let quote: u8 = 0u8
+    let i: u64 = 0
+    while i < n {
+        let b = line.byte(i)
+        if st.in_block_comment {
+            if b == 42 && i + 1 < n && line.byte(i + 1) == 47 {
+                st.in_block_comment = false
+                i += 2
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if st.backtick {
+            if b == 92 {
+                i += 2
+                continue
+            }
+            if b == 96 { st.backtick = false }
+            i += 1
+            continue
+        }
+        if quote != 0u8 {
+            if b == 92 {
+                i += 2
+                continue
+            }
+            if b == quote { quote = 0u8 }
+            i += 1
+            continue
+        }
+        if syntax.hash_cmt && b == 35 { break }
+        if syntax.block_cmt && b == 47 && i + 1 < n && line.byte(i + 1) == 47 { break }
+        if syntax.block_cmt && b == 47 && i + 1 < n && line.byte(i + 1) == 42 {
+            st.in_block_comment = true
+            i += 2
+            continue
+        }
+        if b == 96 {
+            st.backtick = true
+            i += 1
+            continue
+        }
+        if b == 34 || b == 39 {
+            quote = b
+            i += 1
+            continue
+        }
+        if b == 123 { depth += 1 }
+        if b == 125 { depth -= 1 }
+        i += 1
+    }
+    depth
+}
+
+fn brace_end(lines: [str], start: u64, syntax: LangSyntax) -> u64 {
+    let total = lines.len()
+    let scan_end = if start + 4 < total { start + 4 } else { total }
+    let k = loop (i: u64 = start, at: u64 = start, found: bool = false) {
+        if i >= scan_end { break at }
+        if !found && has_open_brace(lines[i], syntax) { continue(i + 1, i, true) }
+        if found { break at }
+        continue(i + 1, at, found)
+    }
+    if !has_open_brace(lines[k], syntax) { return start }
+    let st = ScanState { in_block_comment: false, triple_quote: 0u8, backtick: false }
+    let depth: i64 = 0
+    for i in k..total {
+        let d = brace_delta(lines[i], mut st, syntax)
+        depth += d
+        if i == k {
+            if depth <= 0 { return k }
+        } else if depth <= 0 {
+            return i
+        }
+    }
+    total - 1
+}
+
+// ---------------------------------------------------------------------------
+// lint_patch (core part + config + autofix)
+// ---------------------------------------------------------------------------
+
+/// Parse a `.lintbird.toml` configuration string.
+pub fn parse_lint_config(source: str) -> LintConfig fails { toml.Error } {
+    let doc = toml.parse(source)?
+    let cfg = LintConfig {}
+    if doc is .Table { entries } {
+        for entry in entries {
+            if entry.key == "max_line_length" {
+                if entry.value is .Int { v } {
+                    if v > 0 { cfg.max_line_length = v.to_u64() }
+                }
+            } else if entry.key == "disable" {
+                if entry.value is .Array { items } {
+                    for item in items {
+                        if item is .Str { v } { cfg.disabled_rules.push(v.clone()) }
+                    }
+                }
+            } else if entry.key == "enable" || entry.key == "only" {
+                if entry.value is .Array { items } {
+                    for item in items {
+                        if item is .Str { v } { cfg.only_rules.push(v.clone()) }
+                    }
+                }
+            } else if entry.key == "ignore" {
+                if entry.value is .Array { items } {
+                    for item in items {
+                        if item is .Str { v } { cfg.ignore_paths.push(v.clone()) }
+                    }
+                }
+            } else if entry.key == "severity" {
+                if entry.value is .Table { entries: sev_entries } {
+                    for se in sev_entries {
+                        if se.value is .Str { v } {
+                            cfg.severities.insert(se.key.clone(), v.clone())
+                        }
+                    }
+                }
+            }
+        }
+    }
+    cfg
+}
+
+/// Return true when `path` matches any configured ignore prefix or substring.
+pub fn is_path_ignored(path: str, config: LintConfig) -> bool {
+    for pat in config.ignore_paths {
+        if pat.is_empty() { continue }
+        if path == pat || path.starts_with(pat) || path.ends_with(pat) || path.contains(pat) {
+            return true
+        }
+    }
+    false
+}
+
+fn rule_enabled(rule: str, config: LintConfig) -> bool {
+    if config.only_rules.len() > 0 && !config.only_rules.contains(rule) {
+        return false
+    }
+    !config.disabled_rules.contains(rule)
+}
+
+fn severity_for(rule: str, default_sev: str, config: LintConfig) -> str {
+    match config.severities.get_view(rule) {
+        .Some(v) => v.to_owned(),
+        .None => default_sev,
+    }
+}
+
+fn has_word_marker(line: str, marker: str) -> bool {
+    let mlen = marker.len()
+    let llen = line.len()
+    if llen < mlen { return false }
+    let pos: u64 = 0
+    while pos + mlen <= llen {
+        let hit = line.find_from(marker, pos) catch {
+            std.NotFound => break,
+        }
+        let left_ok = hit == 0 || !is_ident_byte(line.byte(hit - 1))
+        let right_at = hit + mlen
+        let right_ok = right_at >= llen || !is_ident_byte(line.byte(right_at))
+        if left_ok && right_ok {
+            return true
+        }
+        pos = hit + 1
+    }
+    false
+}
+
+fn has_todo_marker(line: str) -> bool {
+    has_word_marker(line, "TODO")
+        || has_word_marker(line, "FIXME")
+        || has_word_marker(line, "HACK")
+        || has_word_marker(line, "XXX")
+}
+
+fn has_debug_leftover(line: str) -> bool {
+    line.contains("dbg!(")
+        || line.contains("console.log(")
+        || line.contains("breakpoint()")
+        || line.contains("pdb.set_trace()")
+}
+
+fn is_conflict_marker(line: str) -> bool {
+    line.starts_with("<<<<<<<")
+        || line.starts_with(">>>>>>>")
+        || line == "======="
+}
+
+fn is_upper_alnum(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 48 && b <= 57)
+}
+
+fn is_token_byte(b: u8) -> bool {
+    is_ident_byte(b) || b == 45
+}
+
+fn has_prefix_token(line: str, prefix: str, min_tail: u64, upper_only: bool) -> bool {
+    let plen = prefix.len()
+    let llen = line.len()
+    if llen < plen + min_tail { return false }
+    let pos: u64 = 0
+    while pos + plen + min_tail <= llen {
+        let hit = line.find_from(prefix, pos) catch {
+            std.NotFound => break,
+        }
+        let left_ok = hit == 0 || !is_ident_byte(line.byte(hit - 1))
+        if left_ok {
+            let tail_start = hit + plen
+            let cnt: u64 = 0
+            let cur = tail_start
+            while cur < llen {
+                let b = line.byte(cur)
+                let ok = if upper_only { is_upper_alnum(b) } else { is_token_byte(b) }
+                if !ok { break }
+                cnt += 1
+                cur += 1
+            }
+            if cnt >= min_tail { return true }
+        }
+        pos = hit + 1
+    }
+    false
+}
+
+fn has_secret_leak(line: str) -> bool {
+    if line.contains("-----BEGIN ") && line.contains("PRIVATE KEY-----") {
+        return true
+    }
+    has_prefix_token(line, "AKIA", 16, true)
+        || has_prefix_token(line, "ghp_", 16, false)
+        || has_prefix_token(line, "github_pat_", 20, false)
+        || has_prefix_token(line, "gho_", 16, false)
+        || has_prefix_token(line, "ghs_", 16, false)
+        || has_prefix_token(line, "sk-", 20, false)
+        || has_prefix_token(line, "xoxb-", 12, false)
+        || has_prefix_token(line, "xoxp-", 12, false)
+        || has_prefix_token(line, "xoxa-", 12, false)
+}
+
+fn has_rust_unwrap(line: str) -> bool {
+    let t = line.trim()
+    if t.starts_with("//") { return false }
+    line.contains(".unwrap(") || line.contains(".expect(")
+}
+
+fn has_python_bare_except(line: str) -> bool {
+    let t = line.trim()
+    if t == "except:" { return true }
+    if t.starts_with("except:") && t.len() > 7 {
+        let b = t.byte(7)
+        return b == 32 || b == 9 || b == 35
+    }
+    false
+}
+
+fn has_ts_unsafe_any(line: str) -> bool {
+    if line.contains("@ts-ignore") || line.contains("@ts-nocheck") || line.contains("<any>") {
+        return true
+    }
+    has_word_marker(line, "any") && (line.contains(": any") || line.contains("as any") || line.contains(":any"))
+}
+
+/// Check only the given 1-based line numbers using default lint settings.
+priv fn lint_lines(source: str, changed: [u64]) -> Vec<LintIssue> {
+    lint_lines_with(source, changed, LintConfig {})
+}
+
+/// Check only the given 1-based line numbers using `config`.
+pub fn lint_lines_with(source: str, changed: [u64], config: LintConfig) -> Vec<LintIssue> {
+    lint_lines_for_path("file", source, changed, config)
+}
+
+/// Check only the given 1-based line numbers using `path` for language-aware
+/// rules and `config` for thresholds/overrides.
+pub fn lint_lines_for_path(
+    path: str,
+    source: str,
+    changed: [u64],
+    config: LintConfig,
+) -> Vec<LintIssue> {
+    let lines = clean_lines(source)
+    let total = lines.len()
+    let issues = Vec.new<LintIssue>()
+    let seen = Set.new<u64>()
+    let limit = if config.max_line_length == 0 { 120 } else { config.max_line_length }
+    let ext = path_ext(path)
+
+    for ln in changed {
+        if ln == 0 || ln > total { continue }
+        if !seen.insert(ln) { continue }
+        let line = lines[ln - 1]
+        let n = line.len()
+
+        if rule_enabled("secret_leak", config) && has_secret_leak(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "secret_leak",
+                severity: severity_for("secret_leak", "error", config),
+                message: "possible secret or private key detected (redact and move to env/secrets)",
+            })
+        }
+
+        if rule_enabled("trailing_whitespace", config) && n > 0 {
+            let last = line.byte(n - 1)
+            if last == 32 || last == 9 {
+                issues.push(LintIssue {
+                    line: ln,
+                    rule: "trailing_whitespace",
+                    severity: severity_for("trailing_whitespace", "warning", config),
+                    message: "remove trailing whitespace",
+                })
+            }
+        }
+
+        let lead: u64 = 0
+        let has_tab = false
+        let has_space = false
+        while lead < n {
+            let b = line.byte(lead)
+            if b == 9 { has_tab = true }
+            if b == 32 { has_space = true }
+            if b != 32 && b != 9 { break }
+            lead += 1
+        }
+        if has_tab && rule_enabled("tab_indent", config) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "tab_indent",
+                severity: severity_for("tab_indent", "warning", config),
+                message: "use spaces for indentation",
+            })
+        }
+        if has_tab && has_space && rule_enabled("mixed_indent", config) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "mixed_indent",
+                severity: severity_for("mixed_indent", "warning", config),
+                message: "do not mix tabs and spaces in indentation",
+            })
+        }
+        if rule_enabled("conflict_marker", config) && is_conflict_marker(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "conflict_marker",
+                severity: severity_for("conflict_marker", "error", config),
+                message: "resolve merge conflict marker",
+            })
+        }
+        if ext == "rs" && rule_enabled("rust_unwrap", config) && has_rust_unwrap(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "rust_unwrap",
+                severity: severity_for("rust_unwrap", "warning", config),
+                message: "avoid unwrap()/expect() in edited code; propagate or handle the error",
+            })
+        }
+        if (ext == "py" || ext == "pyi") && rule_enabled("python_bare_except", config) && has_python_bare_except(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "python_bare_except",
+                severity: severity_for("python_bare_except", "warning", config),
+                message: "catch a specific exception instead of bare except:",
+            })
+        }
+        if (ext == "ts" || ext == "tsx") && rule_enabled("ts_unsafe_any", config) && has_ts_unsafe_any(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "ts_unsafe_any",
+                severity: severity_for("ts_unsafe_any", "warning", config),
+                message: "avoid `any` or @ts-ignore; use an explicit type or narrowing",
+            })
+        }
+        if rule_enabled("todo_marker", config) && has_todo_marker(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "todo_marker",
+                severity: severity_for("todo_marker", "info", config),
+                message: "resolve or link the TODO/FIXME/HACK/XXX marker",
+            })
+        }
+        if rule_enabled("debug_leftover", config) && has_debug_leftover(line) {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "debug_leftover",
+                severity: severity_for("debug_leftover", "warning", config),
+                message: "remove temporary debug statement",
+            })
+        }
+        if rule_enabled("long_line", config) && char_count(line) > limit {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "long_line",
+                severity: severity_for("long_line", "warning", config),
+                message: "split lines longer than $limit characters",
+            })
+        }
+        if ln == total && rule_enabled("missing_final_newline", config)
+            && !source.is_empty() && !source.ends_with("\n")
+        {
+            issues.push(LintIssue {
+                line: ln,
+                rule: "missing_final_newline",
+                severity: severity_for("missing_final_newline", "info", config),
+                message: "add a trailing newline at end of file",
+            })
+        }
+    }
+    issues
+}
+
+/// Apply safe deterministic fixes (trailing whitespace and missing trailing
+/// newline) to the given 1-based line numbers and return a preview.
+pub fn fix_lines_preview(
+    path: str,
+    source: str,
+    changed: [u64],
+    config: LintConfig,
+) -> FormatPreview {
+    let raw_lines = source.lines()
+    let total = raw_lines.len()
+    let target = Set.new<u64>()
+    for ln in changed {
+        if ln >= 1 && ln <= total {
+            let _ = target.insert(ln)
+        }
+    }
+    let fix_ws = rule_enabled("trailing_whitespace", config)
+    let fix_nl = rule_enabled("missing_final_newline", config)
+    let out = Vec.with_capacity<str>(total)
+
+    for i in 0..total {
+        let ln = i + 1
+        let line = raw_lines[i]
+        if fix_ws && target.contains(ln) {
+            let clean = strip_cr(line)
+            let has_cr = clean.len() < line.len()
+            let end = clean.len()
+            while end > 0 && (clean.byte(end - 1) == 32 || clean.byte(end - 1) == 9) {
+                end -= 1
+            }
+            let fixed = clean[0..end].clone()
+            if has_cr { fixed.push("\r") }
+            out.push(fixed)
+        } else {
+            out.push(line.clone())
+        }
+    }
+    let after = std.text.join(out, "\n")
+    if source.ends_with("\n") {
+        after.push("\n")
+    } else if fix_nl && total > 0 && target.contains(total) && !source.is_empty() {
+        after.push("\n")
+    }
+    let is_changed = after != source
+    let diff = if is_changed { unified_preview(path, source, after) } else { "" }
+    FormatPreview {
+        format: "lint-fix",
+        changed: is_changed,
+        comments_preserved: true,
+        warnings: Vec.new<str>(),
+        before: source.clone(),
+        after,
+        diff,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// format_diff (core part: TOML, JSON, YAML + multi-hunk unified diff)
+// ---------------------------------------------------------------------------
+
+/// Detect the format ("toml", "json", "yaml") from `explicit` or `path`.
+pub fn detect_format(path: str, explicit: Option<str> = .None) -> Result<str, FormatError> {
+    if explicit is .Some(fmt) {
+        let low = ascii_lower(fmt)
+        return match low {
+            "toml" => .Ok("toml"),
+            "json" => .Ok("json"),
+            "yaml" | "yml" => .Ok("yaml"),
+            _ => .Err(FormatError.Unsupported { format: fmt.clone() }),
+        }
+    }
+    match path_ext(path) {
+        "toml" => .Ok("toml"),
+        "json" => .Ok("json"),
+        "yaml" | "yml" => .Ok("yaml"),
+        other => .Err(FormatError.Unsupported { format: if other.is_empty() { "unknown" } else { other } }),
+    }
+}
+
+fn yaml_has_comments(source: str) -> bool {
+    for line in clean_lines(source) {
+        let quote: u8 = 0u8
+        let i: u64 = 0
+        let n = line.len()
+        while i < n {
+            let b = line.byte(i)
+            if quote != 0u8 {
+                if b == 92 && quote == 34 {
+                    i += 2
+                    continue
+                }
+                if b == quote { quote = 0u8 }
+                i += 1
+                continue
+            }
+            if b == 34 || b == 39 {
+                quote = b
+                i += 1
+                continue
+            }
+            if b == 35 && (i == 0 || line.byte(i - 1) == 32 || line.byte(i - 1) == 9) {
+                return true
+            }
+            i += 1
+        }
+    }
+    false
+}
+
+fn normalize_text_whitespace(source: str) -> str {
+    let lines = clean_lines(source)
+    let out = Vec.with_capacity<str>(lines.len())
+    for line in lines {
+        let end = line.len()
+        while end > 0 && (line.byte(end - 1) == 32 || line.byte(end - 1) == 9) {
+            end -= 1
+        }
+        out.push(line[0..end].clone())
+    }
+    let text = std.text.join(out, "\n")
+    if !source.is_empty() { text.push("\n") }
+    text
+}
+
+/// Format TOML text and return a preview. Keeps comments and scalar values.
+pub fn format_toml_preview(path: str, source: str) -> FormatPreview fails { toml.Error } {
+    let after = toml.format(source)?
+    let changed = after != source
+    let diff = if changed { unified_preview(path, source, after) } else { "" }
+    FormatPreview {
+        format: "toml",
+        changed,
+        comments_preserved: true,
+        warnings: Vec.new<str>(),
+        before: source.clone(),
+        after,
+        diff,
+    }
+}
+
+/// Format TOML, JSON, or YAML text in memory and return a diff preview.
+pub fn format_preview(
+    path: str,
+    source: str,
+    explicit_format: Option<str> = .None,
+    allow_comment_loss: bool = false,
+) -> FormatPreview fails { FormatError } {
+    let fmt = match detect_format(path, explicit_format) {
+        .Ok(f) => f,
+        .Err(e) => fail e,
+    }
+    if fmt == "toml" {
+        let preview = format_toml_preview(path, source) catch {
+            toml.Error { msg, line, col, .. } => fail FormatError.Invalid {
+                format: "toml",
+                detail: "line $line:$col: $msg",
+            },
+        }
+        return preview
+    }
+    let warnings = Vec.new<str>()
+    let comments_preserved = true
+    let after = match fmt {
+        "json" => {
+            let formatted = std.json.format_pretty(source) catch {
+                std.json.Bad { .. } => fail FormatError.Invalid { format: "json", detail: "invalid JSON" },
+            }
+            if !formatted.is_empty() && !formatted.ends_with("\n") {
+                formatted.push("\n")
+            }
+            formatted
+        }
+        "yaml" => {
+            let doc = yaml.Doc.parse(std.bytes.of_str(source).view_of()) catch {
+                yaml.Error { msg, line, col, .. } => fail FormatError.Invalid {
+                    format: "yaml",
+                    detail: "line $line:$col: $msg",
+                },
+            }
+            let has_cmt = yaml_has_comments(source)
+            if !has_cmt || allow_comment_loss {
+                if has_cmt {
+                    comments_preserved = false
+                    warnings.push("YAML comments were stripped because allow_comment_loss is enabled")
+                }
+                let emitted = yaml.emit(doc)
+                if !emitted.is_empty() && !emitted.ends_with("\n") {
+                    emitted.push("\n")
+                }
+                emitted
+            } else {
+                warnings.push("YAML comments detected: preserved comments and normalized whitespace only")
+                normalize_text_whitespace(source)
+            }
+        }
+        _ => fail FormatError.Unsupported { format: fmt },
+    }
+    let changed = after != source
+    let diff = if changed { unified_preview(path, source, after) } else { "" }
+    FormatPreview {
+        format: fmt,
+        changed,
+        comments_preserved,
+        warnings,
+        before: source.clone(),
+        after,
+        diff,
+    }
+}
+
+@derive(Copy)
+enum DiffOp {
+    Keep { a_idx: u64 },
+    Del { a_idx: u64 },
+    Add { b_idx: u64 },
+}
+
+@derive(Copy)
+struct HunkRange {
+    start: u64,
+    end: u64,
+}
+
+fn lcs_ops(a: [str], b: [str]) -> Vec<DiffOp> {
+    let m = a.len()
+    let n = b.len()
+    let p: u64 = 0
+    while p < m && p < n && a[p] == b[p] {
+        p += 1
+    }
+    let s: u64 = 0
+    while s < m - p && s < n - p && a[m - 1 - s] == b[n - 1 - s] {
+        s += 1
+    }
+    let mid_a = m - p - s
+    let mid_b = n - p - s
+    let ops = Vec.with_capacity<DiffOp>(m + n)
+    for i in 0..p {
+        ops.push(DiffOp.Keep { a_idx: i })
+    }
+    if mid_a * mid_b > 250_000 {
+        for i in p..(m - s) { ops.push(DiffOp.Del { a_idx: i }) }
+        for j in p..(n - s) { ops.push(DiffOp.Add { b_idx: j }) }
+    } else {
+        let cols = mid_b + 1
+        let dp = Vec.filled<u64>((mid_a + 1) * cols, 0u64)
+        let ri = mid_a
+        while ri > 0 {
+            ri -= 1
+            let ci = mid_b
+            while ci > 0 {
+                ci -= 1
+                let idx = ri * cols + ci
+                if a[p + ri] == b[p + ci] {
+                    dp[idx] = dp[(ri + 1) * cols + (ci + 1)] + 1
+                } else {
+                    let down = dp[(ri + 1) * cols + ci]
+                    let right = dp[ri * cols + (ci + 1)]
+                    dp[idx] = if down >= right { down } else { right }
+                }
+            }
+        }
+        let i: u64 = 0
+        let j: u64 = 0
+        while i < mid_a && j < mid_b {
+            if a[p + i] == b[p + j] {
+                ops.push(DiffOp.Keep { a_idx: p + i })
+                i += 1
+                j += 1
+            } else if dp[(i + 1) * cols + j] >= dp[i * cols + (j + 1)] {
+                ops.push(DiffOp.Del { a_idx: p + i })
+                i += 1
+            } else {
+                ops.push(DiffOp.Add { b_idx: p + j })
+                j += 1
+            }
+        }
+        while i < mid_a {
+            ops.push(DiffOp.Del { a_idx: p + i })
+            i += 1
+        }
+        while j < mid_b {
+            ops.push(DiffOp.Add { b_idx: p + j })
+            j += 1
+        }
+    }
+    for k in 0..s {
+        ops.push(DiffOp.Keep { a_idx: (m - s) + k })
+    }
+    ops
+}
+
+/// Build a multi-hunk unified diff with 3 lines of context around each change.
+pub fn unified_preview(path: str, before: str, after: str) -> str {
+    let a = clean_lines(before)
+    let b = clean_lines(after)
+    let ops = lcs_ops(a.view_of(), b.view_of())
+    let total = ops.len()
+    let context: u64 = 3
+
+    let hunks = Vec.new<HunkRange>()
+    let cur_start: Option<u64> = .None
+    let cur_end: u64 = 0
+    for idx in 0..total {
+        let is_edit = !(ops[idx] is .Keep)
+        if !is_edit { continue }
+        let hs = if idx > context { idx - context } else { 0 }
+        let he = if idx + context + 1 < total { idx + context + 1 } else { total }
+        if cur_start is .Some(cs) {
+            if hs <= cur_end {
+                cur_end = he
+            } else {
+                hunks.push(HunkRange { start: cs, end: cur_end })
+                cur_start = .Some(hs)
+                cur_end = he
+            }
+        } else {
+            cur_start = .Some(hs)
+            cur_end = he
+        }
+    }
+    if cur_start is .Some(cs) {
+        hunks.push(HunkRange { start: cs, end: cur_end })
+    }
+    if hunks.len() == 0 { return "" }
+
+    let out = Vec.new<str>()
+    let head_a = "--- a/"
+    head_a.push(path)
+    out.push(head_a)
+    let head_b = "+++ b/"
+    head_b.push(path)
+    out.push(head_b)
+
+    for h in hunks {
+        let a_start: u64 = 0
+        let b_start: u64 = 0
+        let a_pos: u64 = 1
+        let b_pos: u64 = 1
+        for k in 0..h.start {
+            match ops[k] {
+                .Keep { .. } => { a_pos += 1; b_pos += 1 }
+                .Del { .. } => { a_pos += 1 }
+                .Add { .. } => { b_pos += 1 }
+            }
+        }
+        a_start = a_pos
+        b_start = b_pos
+        let a_count: u64 = 0
+        let b_count: u64 = 0
+        let rows = Vec.new<str>()
+        for k in h.start..h.end {
+            match ops[k] {
+                .Keep { a_idx } => {
+                    a_count += 1
+                    b_count += 1
+                    let r = " "
+                    r.push(a[a_idx])
+                    rows.push(r)
+                }
+                .Del { a_idx } => {
+                    a_count += 1
+                    let r = "-"
+                    r.push(a[a_idx])
+                    rows.push(r)
+                }
+                .Add { b_idx } => {
+                    b_count += 1
+                    let r = "+"
+                    r.push(b[b_idx])
+                    rows.push(r)
+                }
+            }
+        }
+        if a_count == 0 && a_start > 0 { a_start -= 1 }
+        if b_count == 0 && b_start > 0 { b_start -= 1 }
+        out.push("@@ -${a_start},${a_count} +${b_start},${b_count} @@")
+        for r in move rows {
+            out.push(r)
+        }
+    }
+    let text = std.text.join(out, "\n")
+    text.push("\n")
+    text
+}

@@ -1,0 +1,24 @@
+[package]
+name = "lintbird-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lintbird"
+path = "src/main.rs"
+
+[[bin]]
+name = "lintbird-mcp"
+path = "src/bin/lintbird-mcp.rs"
+
+[dependencies]
+clap = { workspace = true }
+lintbird-app = { path = "../lintbird-app" }
+lintbird-bridge = { path = "../lintbird-bridge" }
+lintbird-infra = { path = "../lintbird-infra" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,5 +1,7 @@
 .blood/
 .freebuff/
+.claude/
+target/
 *.exe
 *.dll
 *.pdb

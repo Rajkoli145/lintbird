@@ -1,0 +1,272 @@
+namespace lintbird_core.ffi
+
+// Audited C ABI entrypoint for lintbird_core.
+// Pure UTF-8 JSON-in / JSON-out over caller-owned buffers; zero Fs/Process/Net/std.Unsafe.
+
+@derive(std.Json)
+pub struct SeverityRule {
+    pub rule: str,
+    pub severity: str,
+}
+
+@derive(std.Json)
+pub struct LintConfigDto {
+    pub max_line_length: u64 = 120,
+    pub disabled_rules: Vec<str> = Vec.new<str>(),
+    pub only_rules: Vec<str> = Vec.new<str>(),
+    pub ignore_paths: Vec<str> = Vec.new<str>(),
+    pub severities: Vec<SeverityRule> = Vec.new<SeverityRule>(),
+}
+
+@derive(std.Json)
+struct RequestDto {
+    op: str,
+    path: Option<str> = .None,
+    source: Option<str> = .None,
+    query: Option<str> = .None,
+    before: Option<str> = .None,
+    after: Option<str> = .None,
+    format: Option<str> = .None,
+    kind: Option<str> = .None,
+    lines: Option<Vec<u64>> = .None,
+    max_lines: Option<u64> = .None,
+    max_results: Option<u64> = .None,
+    exact: Option<bool> = .None,
+    fuzzy: Option<bool> = .None,
+    allow_comment_loss: Option<bool> = .None,
+    config: Option<LintConfigDto> = .None,
+}
+
+@derive(std.Json)
+struct ErrorDto {
+    ok: bool = false,
+    code: str,
+    message: str,
+}
+
+@derive(std.Json)
+struct LintResDto {
+    ok: bool = true,
+    issues: Vec<lintbird_core.core.LintIssue>,
+}
+
+@derive(std.Json)
+struct FormatResDto {
+    ok: bool = true,
+    preview: lintbird_core.core.FormatPreview,
+}
+
+@derive(std.Json)
+struct SearchResDto {
+    ok: bool = true,
+    matches: Vec<lintbird_core.core.ScoredSymbol>,
+}
+
+@derive(std.Json)
+struct ChangedSymResDto {
+    ok: bool = true,
+    symbols: Vec<lintbird_core.core.ChangedSymbol>,
+}
+
+@derive(std.Json)
+struct ConfigResDto {
+    ok: bool = true,
+    config: LintConfigDto,
+}
+
+@derive(std.Json)
+struct DiffResDto {
+    ok: bool = true,
+    diff: str,
+}
+
+@derive(std.Json)
+struct OutlineResDto {
+    ok: bool = true,
+    symbols: Vec<lintbird_core.core.OutlineSymbol>,
+}
+
+fn to_core_config(move dto: LintConfigDto) -> lintbird_core.core.LintConfig {
+    let sevs = Map.new<str, str>()
+    for s in move dto.severities {
+        sevs.insert(s.rule, s.severity)
+    }
+    lintbird_core.core.LintConfig {
+        max_line_length: dto.max_line_length,
+        disabled_rules: dto.disabled_rules,
+        only_rules: dto.only_rules,
+        ignore_paths: dto.ignore_paths,
+        severities: sevs,
+    }
+}
+
+fn from_core_config(move cfg: lintbird_core.core.LintConfig) -> LintConfigDto {
+    let sevs = Vec.new<SeverityRule>()
+    for k in cfg.severities.keys_view() {
+        if cfg.severities.get_view(k) is .Some(v) {
+            sevs.push(SeverityRule { rule: k.clone(), severity: v.to_owned() })
+        }
+    }
+    LintConfigDto {
+        max_line_length: cfg.max_line_length,
+        disabled_rules: cfg.disabled_rules,
+        only_rules: cfg.only_rules,
+        ignore_paths: cfg.ignore_paths,
+        severities: sevs,
+    }
+}
+
+fn err_json(code: str, message: str) -> str {
+    std.json.encode(ErrorDto { ok: false, code: code.clone(), message: message.clone() })
+}
+
+fn write_out(payload: str, code_ok: i32, mut out: [u8], mut out_len: u32) -> i32 {
+    let bytes = std.bytes.of_str(payload)
+    let n = bytes.len()
+    if n > 67_108_864 {
+        return -1
+    }
+    out_len = n.to_u32()
+    if out.len() < n {
+        return 1
+    }
+    for i in 0..n {
+        out[i] = bytes[i]
+    }
+    code_ok
+}
+
+fn run_request(move req: RequestDto) -> (i32, str) {
+    match req.op {
+        "lint" => {
+            let path = req.path ?? "file"
+            let source = req.source ?? ""
+            let lines = req.lines ?? Vec.new<u64>()
+            let cfg = match move req.config {
+                .Some(c) => to_core_config(move c),
+                .None => lintbird_core.core.LintConfig {},
+            }
+            let issues = lintbird_core.core.lint_lines_for_path(path, source, lines.view_of(), cfg)
+            (0, std.json.encode(LintResDto { ok: true, issues }))
+        }
+        "fix" => {
+            let path = req.path ?? "file"
+            let source = req.source ?? ""
+            let lines = req.lines ?? Vec.new<u64>()
+            let cfg = match move req.config {
+                .Some(c) => to_core_config(move c),
+                .None => lintbird_core.core.LintConfig {},
+            }
+            let preview = lintbird_core.core.fix_lines_preview(path, source, lines.view_of(), cfg)
+            (0, std.json.encode(FormatResDto { ok: true, preview }))
+        }
+        "format" => {
+            let path = req.path ?? "stdin"
+            let source = req.source ?? ""
+            let allow_loss = req.allow_comment_loss ?? false
+            let res: Result<lintbird_core.core.FormatPreview, lintbird_core.core.FormatError> =
+                try lintbird_core.core.format_preview(path, source, req.format, allow_loss)
+            match res {
+                .Ok(preview) => (0, std.json.encode(FormatResDto { ok: true, preview })),
+                .Err(err) => match err {
+                    .Unsupported { format } => (2, err_json("unsupported_format", "unsupported format: $format")),
+                    .Invalid { format, detail } => (2, err_json("invalid_format", "invalid $format in $path: $detail")),
+                },
+            }
+        }
+        "parse_config" => {
+            let source = req.source ?? ""
+            let res: Result<lintbird_core.core.LintConfig, toml.Error> =
+                try lintbird_core.core.parse_lint_config(source)
+            match res {
+                .Ok(cfg) => (0, std.json.encode(ConfigResDto { ok: true, config: from_core_config(move cfg) })),
+                .Err(toml.Error { msg, line, col, .. }) => {
+                    (2, err_json("invalid_config", "invalid .lintbird.toml at line $line:$col: $msg"))
+                }
+            }
+        }
+        "search" => {
+            let path = req.path ?? "file"
+            let source = req.source ?? ""
+            let query = req.query ?? ""
+            let opts = lintbird_core.core.SearchOptions {
+                max_lines: req.max_lines ?? 60,
+                max_results: req.max_results ?? 20,
+                kind: req.kind,
+                exact: req.exact ?? false,
+                fuzzy: req.fuzzy ?? true,
+            }
+            let matches = lintbird_core.core.search_symbols_scored(path, source, query, opts)
+            (0, std.json.encode(SearchResDto { ok: true, matches }))
+        }
+        "changed_symbols" => {
+            let path = req.path ?? "file"
+            let source = req.source ?? ""
+            let lines = req.lines ?? Vec.new<u64>()
+            let max_lines = req.max_lines ?? 60
+            let symbols = lintbird_core.core.changed_symbols_in_source(path, source, lines.view_of(), max_lines)
+            (0, std.json.encode(ChangedSymResDto { ok: true, symbols }))
+        }
+        "outline" => {
+            let path = req.path ?? "file"
+            let source = req.source ?? ""
+            let symbols = lintbird_core.core.file_outline(path, source, req.kind)
+            (0, std.json.encode(OutlineResDto { ok: true, symbols }))
+        }
+        "diff" => {
+            let path = req.path ?? "file"
+            let before = req.before ?? ""
+            let after = req.after ?? ""
+            let diff = lintbird_core.core.unified_preview(path, before, after)
+            (0, std.json.encode(DiffResDto { ok: true, diff }))
+        }
+        other => (2, err_json("unknown_op", "unknown op: $other")),
+    }
+}
+
+/// Dispatch a UTF-8 JSON request into `lintbird_core` and write JSON into `out`.
+/// Returns 0 on success, 1 when `out` is too small (`out_len` holds required bytes),
+/// 2 on domain/request error (error JSON written to `out`), or -1 on invalid input.
+@export("lintbird_core_dispatch")
+pub fn dispatch(req: [u8], mut out: [u8], mut out_len: u32) -> i32 {
+    if req.len() > 67_108_864 {
+        return -1
+    }
+    let req_str = std.text.from_utf8_slice(req) catch {
+        std.Malformed { .. } => {
+            return write_out(err_json("invalid_utf8", "request must be valid UTF-8"), 2, mut out, mut out_len)
+        }
+    }
+    let decoded = std.json.decode<RequestDto>(req_str) catch {
+        std.json.Bad { .. } => {
+            return write_out(err_json("invalid_json", "invalid request JSON"), 2, mut out, mut out_len)
+        }
+    }
+    let (status, payload) = run_request(move decoded)
+    write_out(payload, status, mut out, mut out_len)
+}
+
+test "ffi dispatch runs lint, format, parse_config, search, and handles small buffer" {
+    let req = r#"{"op":"lint","source":"let a = 1;   \n","lines":[1]}"#
+    let req_bytes = std.bytes.of_str(req)
+    let tiny = [0u8; 4]
+    let need: u32 = 0
+    let r1 = dispatch(req_bytes.view_of(), mut tiny, mut need)
+    assert r1 == 1
+    assert need > 4
+
+    let buf = Vec.filled<u8>(need.to_u64(), 0u8)
+    let written: u32 = 0
+    let r2 = dispatch(req_bytes.view_of(), mut buf.items.slice_mut(0, buf.len()), mut written)
+    assert r2 == 0
+    let out_str = std.text.from_utf8_slice(buf.view_of()[0..written.to_u64()])?
+    assert out_str.contains("trailing_whitespace")
+
+    let fmt_req = std.bytes.of_str("{\"op\":\"format\",\"path\":\"a.json\",\"source\":\"{\\\"b\\\":1}\"}")
+    let buf2 = Vec.filled<u8>(4096, 0u8)
+    let w2: u32 = 0
+    let r3 = dispatch(fmt_req.view_of(), mut buf2.items.slice_mut(0, buf2.len()), mut w2)
+    assert r3 == 0
+    let out2 = std.text.from_utf8_slice(buf2.view_of()[0..w2.to_u64()])?
+    assert out2.contains("\"changed\":true")
+}

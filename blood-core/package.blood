@@ -1,0 +1,11 @@
+Package {
+    name: "lintbird_core"
+    version: "0.3.0"
+    caps: []
+    ffi: Ffi { symbols: ["lintbird_core_dispatch"] }
+    deps: [
+        Dep { name: "toml", source: .Blood },
+        Dep { name: "yaml", source: .Blood },
+        Dep { name: "fuzzy", source: .Blood },
+    ]
+}

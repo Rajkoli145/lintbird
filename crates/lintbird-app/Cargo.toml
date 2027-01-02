@@ -1,0 +1,14 @@
+[package]
+name = "lintbird-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lintbird-bridge = { path = "../lintbird-bridge" }
+lintbird-infra = { path = "../lintbird-infra" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,7 +1,7 @@
 <div align="center">
   <img src="site/assets/mascot.png" alt="Linty, a round teal bird with a cream face and orange scarf holding a magnifying glass" width="190">
   <h1>lintbird</h1>
-  <p><strong>A tiny helper for AI coding tools.</strong><br>Find one symbol, lint only changed lines, and preview comment-safe formatting.</p>
+  <p><strong>A tiny inspector for AI coding tools.</strong><br>Find symbols across a repo, lint only changed lines, trace touched symbols, and preview comment-safe formatting.</p>
   <p>
     <a href="https://github.com/Rajkoli145/lintbird/releases"><img alt="Release" src="https://img.shields.io/github/v/release/Rajkoli145/lintbird?color=0e5e57&label=release"></a>
     <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-e35d2b"></a>
@@ -17,13 +17,13 @@
 
 ---
 
-`lintbird` sits next to an AI coding tool and does three small jobs well. It runs as a command-line tool and as an MCP stdio server. Both use the same core functions.
+`lintbird` sits next to an AI coding tool and delivers context-saving AST inspection, changed-line guardrails, safe AST editing, and comment-safe formatting over both CLI and MCP stdio.
 
-- **Find one symbol** without loading a whole file into the agent context.
-- **Lint only changed lines** so old warnings from untouched code stay quiet.
-- **Preview formatting** that keeps comments, and write only when told to apply.
+- **Skeleton & AST Intelligence:** `file_outline` (signatures + spans without bodies), `search_symbols`, `impact_radius` (AST call/import/type references), `context_slice` (error `file:line` -> enclosing function + related types), and token-savings telemetry.
+- **Changed-Line & Pre-Commit Guardrails:** `lint_patch` (`--staged`, `--base`, `--max-files`/`--max-lines` drift guard, `--output sarif|github`, pure-Blood `secret_leak` + risky-pattern rules), `hook` pre-commit check, and `changed_symbols`.
+- **Safe Edits & Formatting:** AST-anchored `edit_symbol` and comment-safe `format_diff` (TOML, JSON, YAML), both preview-first and writing via `cap-std` only when `apply: true`.
 
-Built in [Blood](https://blood-lang.org). It compiles to small native binaries for macOS arm64, Linux x86_64, and Linux arm64. No Node or Python runtime is needed to run it.
+Built as a **hybrid Rust + Blood** native binary: **Rust** owns the security sandbox (`cap-std` workspace jail), safe Git runner, Tree-sitter AST parsing, and CLI/MCP stdio transports, while **Blood** (`blood-core/`, `caps: []`) powers the pure, effect-verified domain core linked statically via C ABI. Compiles to small native binaries for macOS arm64, Linux x86_64, and Linux arm64 with zero runtime dependencies.
 
 ## Install
 
@@ -42,7 +42,7 @@ Options:
 LINTBIRD_INSTALL_DIR="$HOME/bin" sh install.sh
 
 # Pin a version or pass flags
-sh install.sh --version 0.1.1 --dir "$HOME/.local/bin"
+sh install.sh --version 0.2.0 --dir "$HOME/.local/bin"
 ```
 
 ### GitHub release archive
@@ -65,7 +65,7 @@ install -m 0755 lintbird lintbird-mcp ~/.local/bin/
 
 ### npm and npx
 
-The npm wrapper in `package.json` and `npm/` downloads the matching release archive on first run and caches the binaries in `~/.cache/lintbird`. The package is not published to npm yet. After the maintainer runs `npm publish --access public`:
+The npm wrapper in `package.json` and `npm/` downloads the matching release archive on first run, verifies `SHA256SUMS.txt`, and caches the binaries in `~/.cache/lintbird`. After the maintainer runs `npm publish --access public`:
 
 ```sh
 # Run without installing
@@ -79,96 +79,132 @@ lintbird-mcp
 
 ### Build from source
 
-You need Blood 0.0.30 on your `PATH` and Clang 16 or newer.
+You need Rust (stable), Blood 0.0.30 on your `PATH`, and Clang 16 or newer.
 
 ```sh
 git clone https://github.com/Rajkoli145/lintbird.git
 cd lintbird
-blood build lintbird.main -o lintbird
-blood build lintbird.mcp_server.main -o lintbird-mcp
+cargo build --release --bin lintbird --bin lintbird-mcp
 ```
+
+(`crates/lintbird-bridge/build.rs` compiles `blood-core/` to a static library and links it into both binaries.)
 
 ## What it does
 
 ### `search_symbols`
 
-Find a function or symbol by name and return only a short block with its path and line range.
+Find symbol definitions in a file or directory (default `.`) and return compact blocks with `kind`, `name`, `signature`, `start_line`, and `end_line`.
 
 ```sh
 lintbird search lint_lines core.blood --max-lines 5 --json
+lintbird search handle src/ --kind fn --ext rs,ts --json
 ```
 
-```json
-{
-  "path": "core.blood",
-  "count": 1,
-  "matches": [
-    {
-      "path": "core.blood",
-      "start_line": 240,
-      "end_line": 242,
-      "truncated": true,
-      "text": "pub fn lint_lines(source: str, changed: [u64]) -> Vec<LintIssue> {..."
-    }
-  ]
-}
-```
+- Supports Rust, Blood, JavaScript, TypeScript (including `export const foo = (...) =>`), Python (`def`, `async def`, `class`), Go (including receiver methods), and C/C++/Java.
+- Skips definitions inside block comments and multiline strings, and ranks exact, `Type.method` dot-suffix, prefix/substring, and fuzzy matches (`--exact` disables fuzzy matching).
+- Honors `.gitignore` inside Git repositories when searching directories.
 
-- Supports brace languages (Rust, JavaScript, TypeScript, Go, Blood) and indentation languages (Python).
-- Matches `Type.method` by its last segment.
-- `--max-lines` caps the returned block. `--max-results` caps the number of matches.
+### `file_outline`, `impact_radius`, and `context_slice`
 
-### `lint_patch`
-
-Check only the lines you changed. Pass line numbers directly with `--lines`, or leave them out and lintbird reads staged and unstaged changed lines from Git.
+Map a file's skeleton, trace symbol blast radius, or jump straight from a compiler error `file:line` to its enclosing function and related types:
 
 ```sh
-# Explicit lines (1-based)
-lintbird lint core_tests.blood --lines 2,3 --json
-
-# Changed lines from git status / git diff
-lintbird lint core_tests.blood --json
+lintbird outline crates/lintbird-app/src/lib.rs --json
+lintbird refs lint_lines . --json
+lintbird slice crates/lintbird-app/src/lib.rs:42 --json
 ```
 
-When `lines` is omitted:
+All context-extraction commands return `telemetry` (`file_lines`, `returned_lines`, `estimated_tokens_saved`).
 
-- Staged and unstaged diff lines for that file are merged.
-- An untracked file has all lines checked.
-- A file outside a Git repository returns a tool error.
+### `edit_symbol`
+
+Replace an unambiguous symbol block anchored by AST/Blood spans (preview diff by default; `--apply` writes atomically inside the `--root` jail):
+
+```sh
+lintbird edit helper app.rs --from-file new_helper.rs
+lintbird edit helper app.rs --from-file new_helper.rs --apply
+```
+
+### `lint_patch` & `hook`
+
+Check only the lines you changed. Pass a file or directory (default `.`), `--staged` for pre-commit index changes, `--base <ref>`, `--max-files` / `--max-lines` drift warnings, `--output sarif|github|json|text`, or run `lintbird hook` for staged lint + format checks.
+
+```sh
+# Changed lines from git status / git diff for one file
+lintbird lint core_tests.blood --json
+
+# Staged pre-commit check + SARIF / GitHub Actions annotations
+lintbird lint . --staged --output sarif
+lintbird lint . --base main --output github
+lintbird hook
+```
 
 Rules:
 
-| Rule | What it flags |
-|---|---|
-| `trailing_whitespace` | Spaces or tabs at the end of a line |
-| `tab_indent` | Lines that start with a tab |
-| `todo_marker` | `TODO` markers left in the code |
-| `long_line` | Lines longer than 120 characters |
+| Rule | Severity | What it flags |
+|---|---|---|
+| `secret_leak` | `error` | `AKIA...`, `ghp_`/`github_pat_`, `sk-...`, `xoxb-`..., `PRIVATE KEY` headers |
+| `conflict_marker` | `error` | Unresolved `<<<<<<<`, `=======`, or `>>>>>>>` markers |
+| `rust_unwrap` | `warning` | Newly added `.unwrap()` / `.expect()` in `.rs` files |
+| `python_bare_except` | `warning` | Bare `except:` in `.py` files |
+| `ts_unsafe_any` | `warning` | `@ts-ignore`, `@ts-nocheck`, `: any`, `as any` in `.ts`/`.tsx` files |
+| `trailing_whitespace` | `warning` | Spaces or tabs at the end of a line (CRLF-safe) |
+| `tab_indent` | `warning` | Leading tabs in indentation |
+| `mixed_indent` | `warning` | Leading indentation mixing spaces and tabs |
+| `debug_leftover` | `warning` | `dbg!(`, `console.log(`, `breakpoint()`, `pdb.set_trace()` |
+| `long_line` | `warning` | Lines longer than 120 characters (counted by Unicode chars, configurable) |
+| `todo_marker` | `info` | Word-boundary `TODO`, `FIXME`, `HACK`, or `XXX` markers |
+| `missing_final_newline` | `info` | Missing trailing newline when the last line was edited |
+
+#### Configuration (`.lintbird.toml`)
+
+Optional `.lintbird.toml` in the project root (discovered upward):
+
+```toml
+max_line_length = 100
+disable = ["todo_marker"]
+ignore = ["vendor/", "dist/"]
+
+[severity]
+long_line = "info"
+```
+
+### `changed_symbols`
+
+Intersect Git-changed lines (worktree, staged, untracked, or `--base <ref>`) with symbol definitions in a file or repository:
+
+```sh
+lintbird changed . --base main --json
+```
 
 ### `format_diff`
 
-Preview comment-preserving TOML formatting. It returns `changed`, `before`, `after`, and `diff`. It writes to disk only when apply is true.
+Preview formatting for **TOML**, **JSON**, and **YAML**. Returns `format`, `changed`, `comments_preserved`, `warnings`, `before`, `after`, and a multi-hunk unified `diff`. Writes to disk only when `--apply` / `apply: true` is passed.
 
 ```sh
 # Preview only
 lintbird format settings.toml
+lintbird format config.json --check
+cat data.json | lintbird format - --format json
 
 # Write the formatted file
 lintbird format settings.toml --apply
 ```
 
-YAML formatting is not supported yet.
+For YAML files that contain `#` comments, `lintbird` keeps comments intact and normalizes whitespace unless `--allow-comment-loss` (`allow_comment_loss: true`) is passed.
 
 ## CLI reference
 
 ```text
-lintbird search <query> <path> [--max-lines N] [--max-results N] [--json]
-lintbird lint <path> [--lines 1,2,3] [--json]
-lintbird format <path> [--apply] [--json]
+lintbird search <query> [path] [--max-lines N] [--max-results N] [--kind K] [--exact] [--ext a,b] [--json]
+lintbird lint [path] [--lines 1,2,3] [--base REF] [--fix] [--apply] [--rule R] [--ignore-rule R] [--max-line-length N] [--json]
+lintbird format [path|-] [--apply] [--check] [--stdin] [--format toml|json|yaml] [--allow-comment-loss] [--json]
+lintbird changed [path] [--base REF] [--max-lines N] [--max-results N] [--json]
 lintbird mcp
+lintbird --version
 ```
 
-All commands accept `--json`. Exit codes: `0` success, `1` lint findings or a failed check, `2` usage error.
+All commands accept `--json`. Exit codes: `0` success/clean, `1` lint findings or `--check` / format failure, `2` usage or Git error.
 
 ## MCP server
 
@@ -197,63 +233,44 @@ Or use the single CLI binary:
 }
 ```
 
-Once the npm package is published, use:
-
-```json
-{
-  "mcpServers": {
-    "lintbird": {
-      "command": "npx",
-      "args": ["-y", "lintbird-mcp"]
-    }
-  }
-}
-```
-
-### MCP tools
+### MCP tools, resources, and prompts
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `search_symbols` | `query`, `path`, optional `max_lines`, optional `max_results` | `path`, `count`, `matches[]` with line range, text, truncated flag |
-| `lint_patch` | `path`, optional `lines[]` | `file`, `count`, `issues[]` with line, rule, message |
-| `format_diff` | `path`, optional `apply` (default `false`) | `changed`, `before`, `after`, `diff` |
+| `search_symbols` | `query`, optional `path`, `max_lines`, `max_results`, `kind`, `exact`, `exts[]` | `path`, `count`, `matches[]`, `telemetry` |
+| `file_outline` | `path`, optional `kind` | `path`, `count`, `symbols[]` (signatures + line spans), `telemetry` |
+| `impact_radius` | `query`, optional `path`, `max_results`, `exts[]` | `query`, `path`, `count`, `references[]` (`call`, `import`, `type`, `reference`) |
+| `context_slice` | `path`, `line`, optional `max_lines` | `enclosing`, `related_types[]`, `telemetry` |
+| `edit_symbol` | `path`, `symbol`, `replacement`, optional `kind`, `apply` | `start_line`, `end_line`, `changed`, `applied`, `diff` |
+| `lint_patch` | optional `path`, `lines[]`, `base`, `staged`, `fix`, `apply`, `rules[]`, `ignore_rules[]`, `max_line_length`, `max_files`, `max_lines` | `file`, `count`, `warnings[]`, `issues[]`, `files[]`, `fixes[]` |
+| `format_diff` | `path`, optional `apply` (default `false`), `format`, `allow_comment_loss` | `format`, `changed`, `comments_preserved`, `warnings[]`, `before`, `after`, `diff` |
+| `changed_symbols` | optional `path`, `base`, `staged`, `max_lines`, `max_results` | `path`, `count`, `symbols[]`, `telemetry` |
+
+- **MCP Resources:** `lintbird://changed-files` and `lintbird://changed-symbols` (read-only JSON snapshots).
+- **MCP Prompt:** `review_patch` (optional `base`).
 
 ## How it works
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| `core.blood` | Pure logic: `search_symbols`, `lint_lines`, TOML preview, diff. No disk access. |
-| `git_lines.blood` | Runs local `git status` and `git diff` to find changed lines. |
-| `main.blood` | CLI parsing, output, and exit codes. |
-| `mcp_server.blood` | MCP stdio server and tool handlers. |
-| `*_tests.blood` | Core, CLI parser, MCP server, Git lines, and end-to-end binary tests. |
+| `blood-core/` (`caps: []`) | Pure Blood domain core: `lint_lines_with`, `fix_lines_preview`, TOML/JSON/YAML format preview, LCS multi-hunk diff, Blood symbol & fuzzy ranker, and `@export` C ABI (`ffi.blood`). Zero Fs/Process/Net/Unsafe. |
+| `crates/lintbird-bridge/` | Audited C ABI FFI bridge linking `liblintbird_core.a` with caller-owned UTF-8 JSON buffers (sole crate permitting `unsafe`). |
+| `crates/lintbird-infra/` | Security & host adapters (`#![forbid(unsafe_code)]`): `cap-std` workspace path/symlink jail, 4 MiB + binary guards, `--end-of-options` Git runner, `.gitignore` walker, and `tree-sitter` AST parser. |
+| `crates/lintbird-app/` | Shared application services (`search`, `lint`, `changed_symbols`, `format`). |
+| `crates/lintbird-cli/` | Thin `lintbird` CLI (`--root`, exit codes 0/1/2) and `lintbird-mcp` stdio server. |
 | `site/` | Static showcase site, deployed to GitHub Pages. |
-| `npm/` | Launcher for `npx lintbird` and `npx lintbird-mcp`. |
+| `npm/` | Launcher with SHA-256 verification for `npx lintbird` and `npx lintbird-mcp`. |
 | `install.sh` | Release downloader and installer. |
-
-The flow is short:
-
-1. The CLI or MCP server receives one request for one file.
-2. `core.blood` does the in-memory work. For `lint_patch`, `git_lines.blood` supplies changed line numbers when `lines` is omitted.
-3. The caller gets a short block, a line-number issue list, or a preview diff. Only `format_diff` with `apply: true` writes to disk.
 
 ## Development and tests
 
 ```sh
-blood test          # run all tests
-blood check         # type and capability checks
-blood lint          # lint this project
+cd blood-core && blood check && blood test && blood lint
+cd .. && cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run one group by name:
-
-```sh
-blood test -k "over stdio"
-blood test -k "changed_lines"
-blood test -k "lint_patch"
-```
-
-The end-to-end test builds `.blood/lintbird-mcp` if needed, starts the real binary, and sends an MCP handshake plus three tool calls. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, coding guidelines, and the release process.
+The end-to-end tests build `.blood/lintbird` and `.blood/lintbird-mcp` if needed, run real CLI commands and an MCP handshake + tool calls over stdio, and verify exit codes and JSON responses. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, coding guidelines, and the release process.
 
 To preview the website locally:
 

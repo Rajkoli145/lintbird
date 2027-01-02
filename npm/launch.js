@@ -1,9 +1,10 @@
 'use strict';
 
 // Shared launcher for the npm `lintbird` and `lintbird-mcp` commands.
-// It downloads the release archive for this platform once, caches the
-// binaries, and then runs them with the same arguments.
+// It downloads the release archive and SHA256SUMS.txt for this platform once,
+// verifies the archive checksum, caches the binaries, and runs them.
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -35,13 +36,31 @@ function platformInfo() {
   );
 }
 
-async function downloadFile(url, dest) {
+async function downloadBuffer(url) {
   const res = await fetch(url, { redirect: 'follow' });
   if (!res.ok) {
     throw new Error(`download failed (${res.status}) for ${url}`);
   }
-  const data = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(dest, data);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+function verifyChecksum(archiveBuf, sumsText, asset) {
+  const lines = sumsText.split(/\r?\n/);
+  let expected = null;
+  for (const line of lines) {
+    const m = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (m && m[2].trim() === asset) {
+      expected = m[1].toLowerCase();
+      break;
+    }
+  }
+  if (!expected) {
+    throw new Error(`checksum for ${asset} was not found in SHA256SUMS.txt`);
+  }
+  const actual = crypto.createHash('sha256').update(archiveBuf).digest('hex');
+  if (actual !== expected) {
+    throw new Error(`checksum mismatch for ${asset}: expected ${expected}, got ${actual}`);
+  }
 }
 
 async function ensureBinaries() {
@@ -60,11 +79,18 @@ async function ensureBinaries() {
     );
   }
   fs.mkdirSync(dir, { recursive: true });
-  const url = `https://github.com/${repo}/releases/download/v${pkg.version}/${asset}`;
+  const baseUrl = (process.env.LINTBIRD_BASE_URL || `https://github.com/${repo}/releases/download/v${pkg.version}`).replace(/\/$/, '');
+  const archiveUrl = `${baseUrl}/${asset}`;
+  const sumsUrl = `${baseUrl}/SHA256SUMS.txt`;
   const tmpArchive = path.join(dir, `${asset}.${process.pid}.tmp`);
   const tmpExtract = path.join(dir, `.extract-${process.pid}`);
   try {
-    await downloadFile(url, tmpArchive);
+    const [archiveBuf, sumsBuf] = await Promise.all([
+      downloadBuffer(archiveUrl),
+      downloadBuffer(sumsUrl),
+    ]);
+    verifyChecksum(archiveBuf, sumsBuf.toString('utf8'), asset);
+    fs.writeFileSync(tmpArchive, archiveBuf);
     fs.mkdirSync(tmpExtract, { recursive: true });
     const res = spawnSync('tar', ['-xzf', tmpArchive, '-C', tmpExtract], { stdio: 'inherit' });
     if (res.error) throw res.error;

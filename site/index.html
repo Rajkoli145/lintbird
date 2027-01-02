@@ -25,7 +25,7 @@
       <a class="brand" href="#top" aria-label="lintbird home">
         <span class="brand-icon"><img src="./assets/mascot.svg" alt="" width="34" height="34"></span>
         <span class="brand-name">lintbird</span>
-        <span class="brand-version">v0.1.1</span>
+        <span class="brand-version">v0.3.0</span>
       </a>
       <nav class="site-nav" aria-label="Main">
         <a href="#toolkit">Tools</a>
@@ -94,11 +94,11 @@
       </div>
 
       <div class="wrap stats-strip" aria-label="Project facts">
-        <div><span class="stat-key">tools</span><span class="stat-val">03</span></div>
+        <div><span class="stat-key">tools</span><span class="stat-val">08</span></div>
         <div><span class="stat-key">runtime deps</span><span class="stat-val">0</span></div>
         <div><span class="stat-key">interfaces</span><span class="stat-val">CLI + MCP</span></div>
         <div><span class="stat-key">license</span><span class="stat-val">MIT</span></div>
-        <div><span class="stat-key">written in</span><span class="stat-val">Blood</span></div>
+        <div><span class="stat-key">written in</span><span class="stat-val">Rust + Blood</span></div>
       </div>
     </section>
 
@@ -106,8 +106,8 @@
       <div class="wrap">
         <div class="section-head">
           <p class="path-label">~/lintbird/tools</p>
-          <h2>Three tools. Small, exact answers.</h2>
-          <p class="lede">Every call names one file and one job. Output is short enough to read in one glance and structured enough for an agent to use.</p>
+          <h2>Four tools. Small, exact answers.</h2>
+          <p class="lede">Every call names a file or directory and one job. Output is short enough to read in one glance and structured enough for an agent to use.</p>
         </div>
 
         <div class="toolkit">
@@ -115,17 +115,22 @@
             <button class="tool-tab is-active" type="button" id="tab-search" role="tab" aria-selected="true" aria-controls="panel-search" data-tool="search">
               <span class="tool-tab-name"><span class="tool-prompt">&gt;</span> search_symbols</span>
               <span class="tool-tab-desc">Find a symbol, keep the context small.</span>
-              <span class="tool-tab-meta">max_lines · max_results · read-only</span>
+              <span class="tool-tab-meta">file or repo · kind · fuzzy/exact</span>
             </button>
             <button class="tool-tab" type="button" id="tab-lint" role="tab" aria-selected="false" aria-controls="panel-lint" data-tool="lint" tabindex="-1">
               <span class="tool-tab-name"><span class="tool-prompt">&gt;</span> lint_patch</span>
               <span class="tool-tab-desc">Check only lines that changed.</span>
-              <span class="tool-tab-meta">lines · git diff · read-only</span>
+              <span class="tool-tab-meta">lines · git diff · --base · --fix</span>
+            </button>
+            <button class="tool-tab" type="button" id="tab-changed" role="tab" aria-selected="false" aria-controls="panel-changed" data-tool="changed" tabindex="-1">
+              <span class="tool-tab-name"><span class="tool-prompt">&gt;</span> changed_symbols</span>
+              <span class="tool-tab-desc">See which symbols your diff touched.</span>
+              <span class="tool-tab-meta">git diff × symbols · read-only</span>
             </button>
             <button class="tool-tab" type="button" id="tab-format" role="tab" aria-selected="false" aria-controls="panel-format" data-tool="format" tabindex="-1">
               <span class="tool-tab-name"><span class="tool-prompt">&gt;</span> format_diff</span>
               <span class="tool-tab-desc">Preview cleanups before they land.</span>
-              <span class="tool-tab-meta">apply: false · comment-safe · TOML</span>
+              <span class="tool-tab-meta">TOML · JSON · comment-safe YAML</span>
             </button>
           </div>
 
@@ -186,6 +191,34 @@
               </ul>
             </article>
 
+            <article class="tool-panel" id="panel-changed" role="tabpanel" aria-labelledby="tab-changed" data-panel="changed" hidden>
+              <div class="window">
+                <div class="window-bar">
+                  <span class="window-title">changed_symbols — example</span>
+                  <span class="window-pill">read-only</span>
+                </div>
+                <div class="window-body">
+                  <pre class="cmd-block"><span class="prompt">$</span> lintbird changed . --base main --json</pre>
+                  <pre class="json"><code>{
+  <span class="j-key">"path"</span>: <span class="j-str">"."</span>,
+  <span class="j-key">"count"</span>: <span class="j-num">1</span>,
+  <span class="j-key">"symbols"</span>: [
+    {
+      <span class="j-key">"path"</span>: <span class="j-str">"core.blood"</span>,
+      <span class="j-key">"kind"</span>: <span class="j-str">"fn"</span>,
+      <span class="j-key">"name"</span>: <span class="j-str">"lint_lines_with"</span>,
+      <span class="j-key">"changed_lines"</span>: [<span class="j-num">482</span>]
+    }
+  ]
+}</code></pre>
+                </div>
+              </div>
+              <ul class="panel-notes">
+                <li>Intersects Git diff line numbers with symbol definitions in one file or across the repository.</li>
+                <li>Supports <code>--base &lt;ref&gt;</code> so agents see only symbols modified on the current branch.</li>
+              </ul>
+            </article>
+
             <article class="tool-panel" id="panel-format" role="tabpanel" aria-labelledby="tab-format" data-panel="format" hidden>
               <div class="window">
                 <div class="window-bar">
@@ -205,8 +238,8 @@
                 </div>
               </div>
               <ul class="panel-notes">
-                <li>Formats TOML with comments intact and returns <code>changed</code>, <code>before</code>, <code>after</code>, and <code>diff</code>.</li>
-                <li>Writes to disk only with <code>--apply</code> in the CLI or <code>"apply": true</code> in MCP. YAML is not supported yet.</li>
+                <li>Formats TOML, JSON, and YAML with multi-hunk unified diffs and returns <code>changed</code>, <code>comments_preserved</code>, <code>warnings</code>, <code>before</code>, <code>after</code>, and <code>diff</code>.</li>
+                <li>Writes to disk only with <code>--apply</code> in the CLI or <code>"apply": true</code> in MCP. YAML files with <code>#</code> comments keep comments intact unless <code>allow_comment_loss</code> is enabled.</li>
               </ul>
             </article>
           </div>
@@ -214,11 +247,18 @@
 
         <div class="rules-strip">
           <span class="rules-label">lint rules</span>
+          <code>secret_leak</code>
+          <code>conflict_marker</code>
+          <code>rust_unwrap</code>
+          <code>python_bare_except</code>
+          <code>ts_unsafe_any</code>
           <code>trailing_whitespace</code>
           <code>tab_indent</code>
+          <code>mixed_indent</code>
+          <code>debug_leftover</code>
           <code>todo_marker</code>
           <code>long_line</code>
-          <span class="rules-note">more than 120 characters</span>
+          <code>missing_final_newline</code>
         </div>
       </div>
     </section>
@@ -246,7 +286,7 @@
             </div>
           </div>
 
-          <p class="install-hint">Pick another folder with <code>LINTBIRD_INSTALL_DIR="$HOME/bin"</code> or pin a release with <code>--version 0.1.1</code>. No Blood or Node needed to run.</p>
+          <p class="install-hint">Pick another folder with <code>LINTBIRD_INSTALL_DIR="$HOME/bin"</code> or pin a release with <code>--version 0.2.0</code>. No Blood or Node needed to run.</p>
         </div>
 
         <div class="install-options">
@@ -276,9 +316,8 @@
 
           <div class="option-block">
             <div class="option-head"><span class="option-index">04</span><h3>Build from source</h3></div>
-            <p>Needs Blood 0.0.30 and Clang 16 or newer.</p>
-            <pre class="snippet">blood build lintbird.main -o lintbird
-blood build lintbird.mcp_server.main -o lintbird-mcp</pre>
+            <p>Needs Rust stable, Blood 0.0.30, and Clang 16 or newer.</p>
+            <pre class="snippet">cargo build --release --bin lintbird --bin lintbird-mcp</pre>
           </div>
         </div>
       </div>
@@ -289,7 +328,7 @@ blood build lintbird.mcp_server.main -o lintbird-mcp</pre>
         <div class="section-head">
           <p class="path-label">~/lintbird/mcp</p>
           <h2>Plug it into your agent over MCP.</h2>
-          <p class="lede">Start the server with <code>lintbird-mcp</code> or <code>lintbird mcp</code>. It speaks MCP over stdin and stdout and exposes the same three tools as the CLI.</p>
+          <p class="lede">Start the server with <code>lintbird-mcp</code> or <code>lintbird mcp</code>. It speaks MCP over stdin and stdout and exposes the same four tools as the CLI.</p>
           <ul class="mcp-list">
             <li><span class="list-key">local only</span><span>No port, no network server. Just standard input and output.</span></li>
             <li><span class="list-key">structured</span><span>Tool replies are JSON with exact paths, line numbers, and rule names.</span></li>
@@ -329,13 +368,13 @@ blood build lintbird.mcp_server.main -o lintbird-mcp</pre>
           </div>
           <div class="window-body arch-flow" role="img" aria-label="CLI and MCP server call the shared core, git_lines feeds lint_patch, and the core returns a short reply">
             <div class="arch-col">
-              <span class="arch-box"><span class="arch-tag">entry</span>CLI main.blood</span>
-              <span class="arch-box"><span class="arch-tag">entry</span>MCP mcp_server.blood</span>
+              <span class="arch-box"><span class="arch-tag">host</span>Rust CLI + MCP + cap-std jail</span>
+              <span class="arch-box"><span class="arch-tag">ast</span>Tree-sitter + safe Git</span>
             </div>
             <span class="arch-arrow" aria-hidden="true">→</span>
             <div class="arch-col">
-              <span class="arch-box arch-core"><span class="arch-tag">pure</span>core.blood</span>
-              <span class="arch-box"><span class="arch-tag">git</span>git_lines.blood <span class="muted">for lint_patch</span></span>
+              <span class="arch-box arch-core"><span class="arch-tag">caps: []</span>blood-core (staticlib)</span>
+              <span class="arch-box"><span class="arch-tag">ffi</span>lintbird-bridge [u8] JSON</span>
             </div>
             <span class="arch-arrow" aria-hidden="true">→</span>
             <div class="arch-col">
@@ -392,7 +431,7 @@ blood build lintbird.mcp_server.main -o lintbird-mcp</pre>
     <div class="wrap footer-inner">
       <div class="footer-brand">
         <span class="brand-icon"><img src="./assets/mascot.svg" alt="" width="28" height="28"></span>
-        <span>lintbird <span class="footer-version">v0.1.1</span></span>
+        <span>lintbird <span class="footer-version">v0.3.0</span></span>
       </div>
       <p>MIT licensed. Built with <a href="https://blood-lang.org">Blood</a> and one lint bird named Linty.</p>
       <nav class="footer-nav" aria-label="Footer">

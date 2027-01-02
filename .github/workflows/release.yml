@@ -18,15 +18,12 @@ jobs:
         include:
           - os: macos-15
             platform: macos-arm64
-            target: macos-arm64
             asset: lintbird-macos-arm64.tar.gz
           - os: ubuntu-24.04
             platform: linux-x86_64
-            target: linux-x64
             asset: lintbird-linux-x86_64.tar.gz
           - os: ubuntu-24.04-arm
             platform: linux-arm64
-            target: linux-arm64
             asset: lintbird-linux-arm64.tar.gz
     steps:
       - name: Check out repository
@@ -43,11 +40,17 @@ jobs:
           curl -fsSL https://blood-lang.org/install.sh | sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
 
-      - name: Build CLI and MCP binary
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build CLI and MCP binaries
         run: |
+          cd blood-core
+          blood build lintbird_core --emit staticlib --rt-prefix lbcore --emit-header .blood/lintbird_core.h -o .blood/liblintbird_core.a
+          cd ..
+          LINTBIRD_BLOOD_LIB_DIR="$PWD/blood-core/.blood" cargo build --release --bin lintbird --bin lintbird-mcp
           mkdir -p dist
-          blood build lintbird.main --target ${{ matrix.target }} -o dist/lintbird
-          blood build lintbird.mcp_server.main --target ${{ matrix.target }} -o dist/lintbird-mcp
+          cp target/release/lintbird target/release/lintbird-mcp dist/
           ls -lh dist
 
       - name: Package

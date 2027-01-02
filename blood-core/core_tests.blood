@@ -1,0 +1,331 @@
+namespace lintbird_core.core
+
+test "search_symbols finds a rust function block" {
+    let src = r#"fn main() {
+    let x = 1;
+}
+
+pub fn target(a: u64) -> u64 {
+    if a > 0 {
+        a + 1
+    } else {
+        0
+    }
+}
+
+fn other() {}
+"#
+    let got = search_symbols("src/lib.rs", src, "target", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 5
+    assert got[0].end_line == 11
+    assert !got[0].truncated
+    assert got[0].text.starts_with("pub fn target")
+}
+
+test "search_symbols truncates to max_lines" {
+    let src = r#"fn big() {
+    a();
+    b();
+    c();
+}
+"#
+    let got = search_symbols("big.rs", src, "big", 3, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 1
+    assert got[0].end_line == 3
+    assert got[0].truncated
+}
+
+test "search_symbols finds a python function by indentation" {
+    let src = r#"import os
+
+def helper(x):
+    if x:
+        return x + 1
+    return 0
+
+def other():
+    pass
+"#
+    let got = search_symbols("app.py", src, "helper", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 3
+    assert got[0].end_line == 6
+    assert !got[0].truncated
+}
+
+test "search_symbols matches a dot method name" {
+    let src = r#"pub fn Vec.len(v: Vec<u64>) -> u64 {
+    0
+}
+"#
+    let got = search_symbols("x.blood", src, "len", 60, 10)
+    assert got.len() == 1
+    assert got[0].start_line == 1
+    assert got[0].end_line == 3
+}
+
+test "search_symbols respects max_results" {
+    let src = r#"fn dup() {}
+fn dup() {}
+fn dup() {}
+"#
+    let got = search_symbols("x.rs", src, "dup", 60, 2)
+    assert got.len() == 2
+}
+
+test "search_symbols returns nothing for an unknown name" {
+    let got = search_symbols("x.rs", "fn known() {}\n", "missing", 60, 10)
+    assert got.len() == 0
+}
+
+test "lint_lines reports only the given lines" {
+    let src = "let a = 1;\nlet b = 2;   \n\tlet c = 3;\nlet d = 4; // TODO fix\nlet e = 5;\n"
+    let issues = lint_lines(src, [1, 2, 3, 5])
+    assert issues.len() == 2
+    assert issues[0].line == 2
+    assert issues[0].rule == "trailing_whitespace"
+    assert issues[1].line == 3
+    assert issues[1].rule == "tab_indent"
+}
+
+test "lint_lines reports todo markers and long lines on changed lines" {
+    let long = "let x = 1; // this line is made long to pass the limit of one hundred and twenty characters in total, yes really and even more text here"
+    let src = "// TODO: fix me\n$long\n"
+    let issues = lint_lines(src, [1, 2])
+    assert issues.len() == 2
+    assert issues[0].rule == "todo_marker"
+    assert issues[1].rule == "long_line"
+}
+
+test "lint_lines ignores duplicate and out of range lines" {
+    let src = "ok\n"
+    let issues = lint_lines(src, [0, 1, 1, 99])
+    assert issues.len() == 0
+}
+
+test "format_toml_preview keeps comments and returns a diff" {
+    let src = r#"# top comment
+name="demo"
+[tools]
+enabled=true # keep me
+"#
+    let p = format_toml_preview("demo.toml", src)?
+    assert p.changed
+    assert p.after.contains("# top comment")
+    assert p.after.contains("# keep me")
+    assert p.diff.contains("--- a/demo.toml")
+    assert p.diff.contains("+++ b/demo.toml")
+}
+
+test "format_toml_preview reports no change for clean toml" {
+    let src = "name = \"demo\"\n"
+    let p = format_toml_preview("demo.toml", src)?
+    assert !p.changed
+    assert p.diff == ""
+}
+
+test "format_toml_preview fails on bad toml" {
+    let r: Result<FormatPreview, toml.Error> = try format_toml_preview("bad.toml", "name = [")
+    assert r.is_err()
+}
+
+test "search_symbols extracts kind, signature, Go receivers, JS arrows, and Rust impl" {
+    let go_src = r#"package repo
+func (r *Store) Save(id u64) error {
+    return nil
+}
+"#
+    let g = search_symbols("store.go", go_src, "Save", 60, 10)
+    assert g.len() == 1
+    assert g[0].kind == "fn"
+    assert g[0].name == "Save"
+
+    let ts_src = r#"export const fetchUser = async (id: string) => {
+    return id;
+}
+"#
+    let t = search_symbols("api.ts", ts_src, "fetchUser", 60, 10)
+    assert t.len() == 1
+    assert t[0].kind == "fn"
+
+    let rs_src = r#"impl<T> Handler for Server<T> {
+    #[inline]
+    fn handle(&self) {}
+}
+"#
+    let r = search_symbols_with("srv.rs", rs_src, "Server", SearchOptions { kind: .Some("impl") })
+    assert r.len() == 1
+    assert r[0].kind == "impl"
+    assert r[0].end_line == 4
+}
+
+test "search_symbols skips definitions inside block comments and multiline strings" {
+    let src = r#"/*
+fn fake_in_comment() {
+}
+*/
+fn real_fn() {
+    let s = """
+def fake_in_str():
+    pass
+"""
+}
+"#
+    let fake = search_symbols("x.rs", src, "fake_in_comment", 60, 10)
+    assert fake.len() == 0
+    let real = search_symbols("x.rs", src, "real_fn", 60, 10)
+    assert real.len() == 1
+}
+
+test "search_symbols_with supports exact and fuzzy filtering" {
+    let src = r#"fn compute_total() {}
+struct OrderTotal {}
+"#
+    let fuzzy_hits = search_symbols_with("a.rs", src, "total", SearchOptions { exact: false, fuzzy: true })
+    assert fuzzy_hits.len() == 2
+    let exact_hits = search_symbols_with("a.rs", src, "total", SearchOptions { exact: true, fuzzy: false })
+    assert exact_hits.len() == 0
+    let kind_hits = search_symbols_with("a.rs", src, "total", SearchOptions { kind: .Some("struct") })
+    assert kind_hits.len() == 1
+    assert kind_hits[0].name == "OrderTotal"
+}
+
+test "changed_symbols_in_source finds touched symbols even when truncated" {
+    let src = r#"fn untouched() {
+    1
+}
+
+fn big_fn() {
+    a();
+    b();
+    c();
+    d();
+}
+"#
+    let hits = changed_symbols_in_source("a.rs", src, [8], 2)
+    assert hits.len() == 1
+    assert hits[0].name == "big_fn"
+    assert hits[0].truncated
+    assert hits[0].changed_lines.len() == 1
+    assert hits[0].changed_lines[0] == 8
+}
+
+test "lint_lines handles CRLF, UTF-8 char length, word-boundary todo, and new rules" {
+    // CRLF line with clean text must not trigger trailing_whitespace.
+    let crlf = "let ok = 1;\r\nlet todo_marker = 2;\r\n"
+    let clean = lint_lines(crlf, [1, 2])
+    assert clean.len() == 0
+
+    // 100 multi-byte chars (<= 120 chars even though 200 bytes) must not trigger long_line.
+    let multibyte = "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\n"
+    assert multibyte.len() > 120
+    let mb_issues = lint_lines(multibyte, [1])
+    assert mb_issues.len() == 0
+
+    // New rules: conflict_marker, debug_leftover, mixed_indent, missing_final_newline.
+    let bad = "<<<<<<< HEAD\n  \tlet x = 1;\nconsole.log(x);\nlet end = 1"
+    let issues = lint_lines(bad, [1, 2, 3, 4])
+    let rules = Vec.new<str>()
+    for iss in issues { rules.push(iss.rule.clone()) }
+    assert rules.contains("conflict_marker")
+    assert rules.contains("mixed_indent")
+    assert rules.contains("debug_leftover")
+    assert rules.contains("missing_final_newline")
+}
+
+test "parse_lint_config and fix_lines_preview work together" {
+    let cfg_src = r#"max_line_length = 40
+disable = ["todo_marker"]
+ignore = ["vendor/"]
+
+[severity]
+long_line = "error"
+"#
+    let cfg = parse_lint_config(cfg_src)?
+    assert cfg.max_line_length == 40
+    assert is_path_ignored("vendor/foo.rs", cfg)
+    assert !is_path_ignored("src/foo.rs", cfg)
+
+    let src = "let a = 1;   \n// TODO: ignored\nlet long_var = \"123456789012345678901234567890\";"
+    let issues = lint_lines_with(src, [1, 2, 3], cfg)
+    assert issues.len() == 3 // trailing_whitespace, long_line, missing_final_newline (no todo_marker)
+    assert issues[1].rule == "long_line"
+    assert issues[1].severity == "error"
+
+    let fix = fix_lines_preview("app.rs", src, [1, 3], cfg)
+    assert fix.changed
+    assert fix.after.starts_with("let a = 1;\n")
+    assert fix.after.ends_with("\n")
+}
+
+test "format_preview formats JSON and comment-safe YAML" {
+    let j = format_preview("cfg.json", "{\"b\":2,\"a\":1}")?
+    assert j.format == "json"
+    assert j.changed
+    assert j.after.contains("\n")
+
+    let y_clean = format_preview("cfg.yaml", "name:   demo\ncount:  1\n")?
+    assert y_clean.format == "yaml"
+    assert y_clean.changed
+    assert y_clean.warnings.len() == 0
+
+    let y_cmt = format_preview("cfg.yaml", "# keep comment\nname: demo   \n")?
+    assert y_cmt.comments_preserved
+    assert y_cmt.after.contains("# keep comment")
+    assert y_cmt.warnings.len() == 1
+    assert !y_cmt.after.contains("demo   ")
+}
+
+test "unified_preview emits separate hunks for distant changes" {
+    let before = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n"
+    let after = "1-edit\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12-edit\n"
+    let d = unified_preview("nums.txt", before, after)
+    let hunks: u64 = 0
+    for line in d.lines() {
+        if line.starts_with("@@ ") { hunks += 1 }
+    }
+    assert hunks == 2
+}
+
+test "secret_leak and language-aware risky pattern rules flag changed lines" {
+    let aws = "let k = \"AKIAIOSFODNN7EXAMPLE\";\n"
+    let s1 = lint_lines_for_path("cfg.rs", aws, [1], LintConfig {})
+    assert s1.len() == 1
+    assert s1[0].rule == "secret_leak"
+    assert s1[0].severity == "error"
+    assert !s1[0].message.contains("AKIAIOSFODNN7EXAMPLE")
+
+    let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+    let s2 = lint_lines_for_path("key.txt", pem, [1], LintConfig {})
+    assert s2.len() == 1
+    assert s2[0].rule == "secret_leak"
+
+    let rs = "// ok: x.unwrap()\nlet v = foo.unwrap();\nlet o = bar.unwrap_or(0);\n"
+    let r1 = lint_lines_for_path("app.rs", rs, [1, 2, 3], LintConfig {})
+    assert r1.len() == 1
+    assert r1[0].line == 2
+    assert r1[0].rule == "rust_unwrap"
+
+    let py = "try:\n    x()\nexcept:\n    pass\n"
+    let p1 = lint_lines_for_path("app.py", py, [3], LintConfig {})
+    assert p1.len() == 1
+    assert p1[0].rule == "python_bare_except"
+
+    let ts = "const x: any = 1;\nconst company = 2;\n"
+    let t1 = lint_lines_for_path("app.ts", ts, [1, 2], LintConfig {})
+    assert t1.len() == 1
+    assert t1[0].line == 1
+    assert t1[0].rule == "ts_unsafe_any"
+}
+
+test "file_outline returns stripped signatures and spans" {
+    let src = "pub fn one(a: u64) -> u64 {\n    a + 1\n}\nstruct Boxed {\n    v: u64,\n}\n"
+    let out = file_outline("lib.blood", src, .None)
+    assert out.len() == 2
+    assert out[0].name == "one"
+    assert out[0].start_line == 1
+    assert out[0].end_line == 3
+    assert out[1].kind == "struct"
+}

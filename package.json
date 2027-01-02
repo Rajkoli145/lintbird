@@ -1,7 +1,7 @@
 {
   "name": "lintbird",
-  "version": "0.1.1",
-  "description": "Small helper for AI coding tools: search symbols, lint changed lines, and preview TOML formatting.",
+  "version": "0.3.0",
+  "description": "Hybrid Rust + Blood inspector for AI coding tools: sandboxed AST symbol search, changed-line lint, changed-symbol detection, and comment-safe TOML/JSON/YAML formatting.",
   "license": "MIT",
   "homepage": "https://rajkoli145.github.io/lintbird/",
   "bugs": {

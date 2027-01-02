@@ -24,6 +24,7 @@ Small reproduction files are the most useful thing you can add.
 
 You need:
 
+- Rust (stable) + `clippy` via `rustup`.
 - Blood 0.0.30 on your `PATH`. Install it with:
   ```sh
   curl -fsSL https://blood-lang.org/install.sh | sh
@@ -33,50 +34,32 @@ You need:
 - `git` for `lint_patch` tests and normal development.
 - Node.js 18 or newer only if you change the npm launcher in `npm/`.
 
-Check that Blood works:
+Check that both Blood and Rust work:
 
 ```sh
-blood --version
-blood check
-blood test
+cd blood-core && blood check && blood test && blood lint
+cd .. && cargo test --workspace
 ```
 
 ## Build
 
 ```sh
-# CLI
-blood build lintbird.main -o .blood/lintbird
-
-# MCP server
-blood build lintbird.mcp_server.main -o .blood/lintbird-mcp
+cargo build --release --bin lintbird --bin lintbird-mcp
 ```
 
-The MCP build entry must be `lintbird.mcp_server.main`, not `lintbird.mcp_server`.
+`crates/lintbird-bridge/build.rs` compiles `blood-core/` as a static library and links it into both `target/release/lintbird` and `target/release/lintbird-mcp`.
 
 ## Test
 
 Run all tests from the project root:
 
 ```sh
-blood test
+cd blood-core && blood check && blood test && blood lint
+cd .. && cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run one group or test by name:
-
-```sh
-blood test -k "over stdio"
-blood test -k "changed_lines"
-blood test -k "lint_patch"
-```
-
-Run the static checks:
-
-```sh
-blood check
-blood lint
-```
-
-`e2e_tests.blood` builds `.blood/lintbird-mcp` if it is missing, starts the real binary, sends an MCP `initialize` handshake and three `tools/call` requests, and checks the JSON replies.
+`crates/lintbird-cli/tests/e2e.rs` tests both the real `lintbird` CLI and `lintbird-mcp` stdio binaries end to end, including workspace path jail enforcement, Git ref injection checks, Tree-sitter AST search, Blood symbol search, and comment-safe formatting.
 
 Please add or update a test for every behavior change. For a UI-only site change, preview the page locally and check it at desktop and phone widths.
 
@@ -84,20 +67,21 @@ Please add or update a test for every behavior change. For a UI-only site change
 
 | Path | What it does |
 |---|---|
-| `core.blood` | Pure logic: `search_symbols`, `lint_lines`, TOML formatting preview, diff. No disk access. |
-| `git_lines.blood` | Finds staged and unstaged changed line numbers with local `git`. |
-| `main.blood` | CLI commands: `search`, `lint`, `format`, `mcp`. |
-| `mcp_server.blood` | MCP stdio server and the three tool handlers. |
-| `*_tests.blood` | Unit, Git, MCP, and end-to-end tests. |
+| `blood-core/` (`caps: []`) | Pure Blood domain core (`core.blood`, `ffi.blood`, `core_tests.blood`): lint rules, `.lintbird.toml` parser, TOML/JSON/YAML formatters, LCS diff, and Blood symbol/fuzzy ranker. |
+| `crates/lintbird-bridge/` | Audited C ABI bridge linking `liblintbird_core.a` (sole Rust crate permitting `unsafe`). |
+| `crates/lintbird-infra/` | Security & host adapters (`#![forbid(unsafe_code)]`): `cap-std` workspace jail, safe `git` runner, `.gitignore` walker, and `tree-sitter` AST parser. |
+| `crates/lintbird-app/` | Shared application services (`search`, `lint`, `changed_symbols`, `format`). |
+| `crates/lintbird-cli/` | CLI (`lintbird`) + MCP stdio (`lintbird-mcp`) front doors and end-to-end binary tests. |
 | `install.sh` | Downloads and verifies a release into `~/.local/bin`. |
 | `npm/` | npm launcher for `npx lintbird` and `npx lintbird-mcp`. |
 | `site/` | Static showcase website deployed to GitHub Pages. |
-| `.github/workflows/` | Release and website deployment workflows. |
+| `.github/workflows/` | CI, release, and website deployment workflows. |
 
 ## Code guidelines
 
-- Keep `core.blood` pure. Pass text and data in, return data out. Disk and process access belongs in `git_lines.blood` or the entry points.
-- Keep the CLI and MCP server on the same core functions so both deliver the same behavior.
+- Keep `blood-core/` pure and `caps: []`. No disk, process, network, or `std.Unsafe` access in Blood.
+- Keep `#![forbid(unsafe_code)]` on `lintbird-infra`, `lintbird-app`, and `lintbird-cli`.
+- All path canonicalization and writes must go through `WorkspaceJail` (`cap-std`) in `crates/lintbird-infra`.
 - `format_diff` must stay read-only unless `apply: true` is passed.
 - `lint_patch` must check only the requested or changed lines.
 - Add tests next to the behavior you change. The test suites are written in Blood, not in a separate runner.
